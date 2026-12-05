@@ -40,6 +40,7 @@ const Dashboard = () => {
   const [showColModal, setShowColModal] = useState(false);
 
   const fetchDashboardData = useCallback(async () => {
+    if (!user) return;
     setLoading(true);
     try {
       const [metricsRes, productsRes, collectionsRes] = await Promise.all([
@@ -67,11 +68,15 @@ const Dashboard = () => {
         setProducts(items);
       }
     } catch (err) {
-      toast.error('Failed to load dashboard data.');
+      if (err.status === 401) {
+        toast.warning('Your session expired. Please sign in again.');
+      } else {
+        toast.error(err.message || 'Failed to load dashboard data.');
+      }
     } finally {
       setLoading(false);
     }
-  }, [search, statusTab, selectedPlatform, selectedCategory, selectedCollection, selectedTag, sortBy, toast]);
+  }, [user, search, statusTab, selectedPlatform, selectedCategory, selectedCollection, selectedTag, sortBy, toast]);
 
   useEffect(() => {
     fetchDashboardData();

@@ -26,7 +26,11 @@ const Wishlist = () => {
         setProducts(res.products);
       }
     } catch (err) {
-      toast.error('Failed to load wishlist.');
+      if (err.status === 401) {
+        toast.warning('Your session expired. Please sign in again.');
+      } else {
+        toast.error(err.message || 'Failed to load wishlist.');
+      }
     } finally {
       setLoading(false);
     }

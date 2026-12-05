@@ -43,6 +43,16 @@ export const AuthProvider = ({ children }) => {
     checkAuth();
   }, [checkAuth]);
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      localStorage.removeItem('glowwear_token');
+      setUser(null);
+      setLoading(false);
+    };
+    window.addEventListener('glowwear:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('glowwear:unauthorized', handleUnauthorized);
+  }, []);
+
   const login = async (email, password) => {
     const res = await api.login(email, password);
     if (res.token) {

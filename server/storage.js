@@ -1,10 +1,26 @@
 const fs = require('fs').promises;
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL ||
+  process.env.VERCEL_ENV ||
+  process.env.AWS_LAMBDA_FUNCTION_NAME ||
+  process.env.NOW_REGION
+);
+
+const BUNDLED_DB_FILE = path.join(__dirname, 'data', 'db.json');
+let DATA_DIR = IS_SERVERLESS ? os.tmpdir() : path.join(__dirname, 'data');
+let DB_FILE = IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'glowwear-db.json')
+  : BUNDLED_DB_FILE;
+
+const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
+const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const KV_KEY = process.env.GLOWWEAR_KV_KEY || 'glowwear:db:v2';
+const HAS_KV = Boolean(KV_URL && KV_TOKEN);
 
 // Initial seed platforms
 const DEFAULT_PLATFORMS = [
@@ -18,15 +34,86 @@ const DEFAULT_PLATFORMS = [
 ];
 
 let inMemoryDb = null;
+let initPromise = null;
+let lastKvSyncAt = 0;
 let saveLock = Promise.resolve();
 
-async function initDb() {
-  await fs.mkdir(DATA_DIR, { recursive: true });
+async function kvGet() {
+  if (!HAS_KV) return null;
+  const res = await fetch(`${KV_URL.replace(/\/$/, '')}/get/${encodeURIComponent(KV_KEY)}`, {
+    headers: { Authorization: `Bearer ${KV_TOKEN}` }
+  });
+  if (!res.ok) {
+    throw new Error(`KV read failed (${res.status})`);
+  }
+  const payload = await res.json();
+  if (!payload || payload.result == null) return null;
+  return typeof payload.result === 'string' ? JSON.parse(payload.result) : payload.result;
+}
+
+async function kvSet(data) {
+  if (!HAS_KV) return;
+  const res = await fetch(KV_URL.replace(/\/$/, ''), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${KV_TOKEN}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(['SET', KV_KEY, JSON.stringify(data)])
+  });
+  if (!res.ok) {
+    throw new Error(`KV write failed (${res.status})`);
+  }
+}
+
+async function readLocalSeedOrDb() {
   try {
     const raw = await fs.readFile(DB_FILE, 'utf-8');
-    inMemoryDb = JSON.parse(raw);
+    return JSON.parse(raw);
   } catch (err) {
-    // Initialize blank DB with seed admin and demo user
+    if (DB_FILE !== BUNDLED_DB_FILE) {
+      try {
+        const bundledRaw = await fs.readFile(BUNDLED_DB_FILE, 'utf-8');
+        return JSON.parse(bundledRaw);
+      } catch (_) {
+        // Ignore missing bundled file and generate fresh seed below
+      }
+    }
+    return null;
+  }
+}
+
+async function initDb() {
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    // 1. Prefer Upstash/Vercel KV when configured
+    if (HAS_KV) {
+      try {
+        const remoteDb = await kvGet();
+        if (remoteDb && Array.isArray(remoteDb.users)) {
+          inMemoryDb = remoteDb;
+          lastKvSyncAt = Date.now();
+          return;
+        }
+      } catch (err) {
+        console.error('KV initial read failed, falling back to seed:', err.message);
+      }
+    }
+
+    // 2. Try reading local file (or bundled seed on serverless)
+    const existingDb = await readLocalSeedOrDb();
+    if (existingDb && Array.isArray(existingDb.users)) {
+      inMemoryDb = existingDb;
+      if (HAS_KV) {
+        await persistDb();
+      } else if (IS_SERVERLESS && DB_FILE !== BUNDLED_DB_FILE) {
+        await persistDb();
+      }
+      return;
+    }
+
+    // 3. Initialize blank DB with seed admin and demo user
     const adminPasswordHash = await bcrypt.hash('admin123', 10);
     const demoPasswordHash = await bcrypt.hash('password123', 10);
     
@@ -220,15 +307,42 @@ async function initDb() {
     };
 
     await persistDb();
+  })().catch(err => {
+    initPromise = null;
+    throw err;
+  });
+
+  return initPromise;
+}
+
+async function writeLocalDbFile() {
+  try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tempFile = DB_FILE + '.tmp';
+    await fs.writeFile(tempFile, JSON.stringify(inMemoryDb, null, 2), 'utf-8');
+    await fs.rename(tempFile, DB_FILE);
+  } catch (err) {
+    if ((err.code === 'EROFS' || err.code === 'EACCES') && DATA_DIR !== os.tmpdir()) {
+      DATA_DIR = os.tmpdir();
+      DB_FILE = path.join(os.tmpdir(), 'glowwear-db.json');
+      const fallbackTemp = DB_FILE + '.tmp';
+      await fs.writeFile(fallbackTemp, JSON.stringify(inMemoryDb, null, 2), 'utf-8');
+      await fs.rename(fallbackTemp, DB_FILE);
+      return;
+    }
+    throw err;
   }
 }
 
 async function persistDb() {
-  saveLock = saveLock.then(async () => {
+  saveLock = saveLock.catch(() => {}).then(async () => {
     inMemoryDb.meta.lastUpdated = new Date().toISOString();
-    const tempFile = DB_FILE + '.tmp';
-    await fs.writeFile(tempFile, JSON.stringify(inMemoryDb, null, 2), 'utf-8');
-    await fs.rename(tempFile, DB_FILE);
+    if (HAS_KV) {
+      await kvSet(inMemoryDb);
+      lastKvSyncAt = Date.now();
+      return;
+    }
+    await writeLocalDbFile();
   });
   return saveLock;
 }
@@ -236,8 +350,24 @@ async function persistDb() {
 async function getDb() {
   if (!inMemoryDb) {
     await initDb();
+  } else if (HAS_KV && IS_SERVERLESS && Date.now() - lastKvSyncAt > 1000) {
+    try {
+      const remoteDb = await kvGet();
+      if (remoteDb && Array.isArray(remoteDb.users)) {
+        inMemoryDb = remoteDb;
+        lastKvSyncAt = Date.now();
+      }
+    } catch (err) {
+      console.error('KV sync failed, continuing with cached memory:', err.message);
+    }
   }
   return inMemoryDb;
+}
+
+function getStorageMode() {
+  if (HAS_KV) return 'kv';
+  if (IS_SERVERLESS || DATA_DIR === os.tmpdir()) return 'tmp';
+  return 'file';
 }
 
 function normalizeUrl(rawUrl) {
@@ -746,6 +876,7 @@ async function getAdminAnalytics() {
 
 module.exports = {
   initDb,
+  getStorageMode,
   normalizeUrl,
   findUserByEmail,
   findUserById,

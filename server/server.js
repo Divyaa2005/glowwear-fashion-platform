@@ -2,7 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-const { initDb } = require('./storage');
+const { initDb, getStorageMode } = require('./storage');
 
 const authRoutes = require('./routes/auth');
 const collectionRoutes = require('./routes/collections');
@@ -33,6 +33,7 @@ app.get('/api/health', (req, res) => {
     status: 'online',
     platform: 'GlowWear 2.0 API',
     version: '2.0.0',
+    storageMode: getStorageMode(),
     time: new Date().toISOString()
   });
 });

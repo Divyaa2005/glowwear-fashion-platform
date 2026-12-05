@@ -22,7 +22,11 @@ const CollectionsPage = () => {
       const res = await api.getCollections();
       if (res.success) setCollections(res.collections);
     } catch (err) {
-      toast.error('Failed to load collections.');
+      if (err.status === 401) {
+        toast.warning('Your session expired. Please sign in again.');
+      } else {
+        toast.error(err.message || 'Failed to load collections.');
+      }
     } finally {
       setLoading(false);
     }

@@ -22,6 +22,10 @@ async function request(endpoint, options = {}) {
 
   if (!res.ok) {
     const errorMsg = data && data.message ? data.message : `Request failed with status ${res.status}`;
+    const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/register') || endpoint.startsWith('/auth/reset-password');
+    if (res.status === 401 && !isAuthEndpoint && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('glowwear:unauthorized', { detail: { message: errorMsg } }));
+    }
     const error = new Error(errorMsg);
     error.status = res.status;
     error.data = data;

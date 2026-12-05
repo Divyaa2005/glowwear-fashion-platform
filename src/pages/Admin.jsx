@@ -24,7 +24,11 @@ const Admin = () => {
           if (usersRes.success) setUsers(usersRes.users);
         })
         .catch(err => {
-          toast.error(err.message || 'Failed to fetch admin data.');
+          if (err.status === 401) {
+            toast.warning('Your session expired. Please sign in again.');
+          } else {
+            toast.error(err.message || 'Failed to fetch admin data.');
+          }
         })
         .finally(() => setLoading(false));
     } else {
