@@ -14,6 +14,64 @@ const CATEGORIES = [
   { id: 'other', label: 'Other' }
 ];
 
+function parseUrlHints(rawUrl) {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+
+  try {
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase();
+
+    let platform = 'Other';
+    if (host.includes('myntra.com')) platform = 'Myntra';
+    else if (host.includes('flipkart.com') || host.includes('fkrt.it')) platform = 'Flipkart';
+    else if (host.includes('amazon.') || host.includes('amzn.')) platform = 'Amazon';
+    else if (host.includes('ajio.com')) platform = 'AJIO';
+    else if (host.includes('meesho.com')) platform = 'Meesho';
+    else if (host.includes('nykaa.')) platform = 'Nykaa';
+    else if (host.includes('zara.com')) platform = 'Zara';
+    else if (host.includes('hm.com')) platform = 'H&M';
+
+    const ignoreSegments = new Set([
+      'p', 'dp', 'gp', 'product', 'products', 'buy', 'item', 'dl', 's', 'w', 'ref',
+      'dresses', 'shoes', 'makeup', 'bags', 'jewellery', 'ethnic', 'tops', 'women', 'men'
+    ]);
+    const segments = parsed.pathname
+      .split('/')
+      .map(s => decodeURIComponent(s).trim())
+      .filter(s => s && !ignoreSegments.has(s.toLowerCase()) && !/^(itm|pid|b0)[a-z0-9]{6,}$/i.test(s) && !/^\d+(_[a-z0-9]+)?$/i.test(s) && /[a-z]/i.test(s) && (s.includes('-') || s.includes('_')));
+
+    let title = '';
+    if (segments.length > 0) {
+      const bestSlug = segments.sort((a, b) => b.length - a.length)[0];
+      title = bestSlug
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .split(' ')
+        .filter(w => w.length > 0 && !/^(itm|p)[a-z0-9]{8,}$/i.test(w))
+        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ')
+        .slice(0, 120);
+    }
+
+    const combined = `${normalized} ${title}`.toLowerCase();
+    let category = 'dresses';
+    if (/(saree|salwar|kurta|kurti|lehenga|ethnic|anarkali|dupatta|palazzo|sharara|suit\b|churidar)/.test(combined)) category = 'ethnic';
+    else if (/(dress|gown|frock|jumpsuit|romper|midi|maxi)/.test(combined)) category = 'dresses';
+    else if (/(shoe|sneaker|heel|sandal|flat|boot|footwear|slipper|loafer|jutti|mojari)/.test(combined)) category = 'shoes';
+    else if (/(makeup|lipstick|kajal|foundation|eyeliner|mascara|blush|serum|gloss|perfume)/.test(combined)) category = 'makeup';
+    else if (/(bag|tote|clutch|purse|backpack|handbag|sling|wallet)/.test(combined)) category = 'bags';
+    else if (/(jewel|earring|necklace|jhumka|ring|pendant|bracelet|bangle|choker)/.test(combined)) category = 'jewellery';
+    else if (/(top|tshirt|t-shirt|shirt|blouse|crop|sweater|cardigan|hoodie|jacket)/.test(combined)) category = 'tops';
+
+    return { platform, category, title };
+  } catch (e) {
+    return null;
+  }
+}
+
 const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId = '' }) => {
   const toast = useToast();
   const [url, setUrl] = useState('');
@@ -21,6 +79,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
   const [saving, setSaving] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState(null);
   const [manualNotice, setManualNotice] = useState('');
+  const [autoFilledTitle, setAutoFilledTitle] = useState('');
 
   const [form, setForm] = useState({
     title: '',
@@ -55,6 +114,25 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
 
   if (!isOpen) return null;
 
+  const handleUrlChange = (nextUrl) => {
+    setUrl(nextUrl);
+    if (nextUrl.includes('.')) {
+      const hints = parseUrlHints(nextUrl);
+      if (hints) {
+        setForm(prev => {
+          const shouldReplaceTitle = !prev.title || prev.title === autoFilledTitle;
+          return {
+            ...prev,
+            platform: hints.platform,
+            category: hints.category,
+            title: shouldReplaceTitle && hints.title ? hints.title : prev.title
+          };
+        });
+        if (hints.title) setAutoFilledTitle(hints.title);
+      }
+    }
+  };
+
   const handleExtract = async (e) => {
     if (e) e.preventDefault();
     if (!url.trim()) {
@@ -66,24 +144,39 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
     setDuplicateWarning(null);
     setManualNotice('');
 
+    const hints = parseUrlHints(url.trim());
+    if (hints) {
+      setForm(prev => ({
+        ...prev,
+        platform: hints.platform || prev.platform,
+        category: hints.category || prev.category,
+        title: (!prev.title || prev.title === autoFilledTitle) && hints.title ? hints.title : prev.title
+      }));
+      if (hints.title) setAutoFilledTitle(hints.title);
+    }
+
     try {
-      // 1. Check for duplicates
-      const dupRes = await api.checkDuplicate(url.trim());
-      if (dupRes.isDuplicate) {
-        setDuplicateWarning(dupRes.product);
+      const [dupOutcome, extractOutcome] = await Promise.allSettled([
+        api.checkDuplicate(url.trim()),
+        api.extractUrlMetadata(url.trim())
+      ]);
+
+      if (dupOutcome.status === 'fulfilled' && dupOutcome.value?.isDuplicate) {
+        setDuplicateWarning(dupOutcome.value.product);
       }
 
-      // 2. Fetch metadata
-      const res = await api.extractUrlMetadata(url.trim());
-      if (res.extracted) {
+      if (extractOutcome.status === 'fulfilled' && extractOutcome.value?.extracted) {
+        const res = extractOutcome.value;
         const ext = res.extracted;
+        const matchedPlatform = PLATFORMS.includes(ext.platform) ? ext.platform : (hints?.platform || 'Other');
+
         setForm(prev => ({
           ...prev,
           title: ext.title || prev.title,
           price: ext.price || prev.price,
           originalPrice: ext.originalPrice || ext.price || prev.originalPrice,
           imageUrl: ext.imageUrl || prev.imageUrl,
-          platform: ext.platform || prev.platform,
+          platform: matchedPlatform || prev.platform,
           category: ext.category || prev.category
         }));
 
@@ -92,9 +185,13 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
         } else {
           toast.success(res.message || 'Product details fetched! ✨');
         }
+      } else {
+        const detectedStore = hints?.platform && hints.platform !== 'Other' ? hints.platform : 'This store';
+        setManualNotice(`${detectedStore} blocked live price/image lookup, so we detected details from your link. Please enter Price and Image URL below.`);
       }
     } catch (err) {
-      setManualNotice('Automatic extraction was unavailable for this link. You can enter details manually.');
+      const detectedStore = hints?.platform && hints.platform !== 'Other' ? hints.platform : 'This store';
+      setManualNotice(`${detectedStore} blocked live price/image lookup, so we detected details from your link. Please enter Price and Image URL below.`);
     } finally {
       setExtracting(false);
     }
@@ -145,6 +242,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
     setUrl('');
     setDuplicateWarning(null);
     setManualNotice('');
+    setAutoFilledTitle('');
     setForm({
       title: '',
       price: '',
@@ -182,7 +280,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
               type="url"
               placeholder="https://www.myntra.com/... or Flipkart, Amazon, AJIO..."
               value={url}
-              onChange={e => setUrl(e.target.value)}
+              onChange={e => handleUrlChange(e.target.value)}
               style={styles.urlInput}
             />
             <button
