@@ -16,6 +16,7 @@ function request(path, options = {}) {
       port: TEST_PORT,
       path: '/api' + path,
       method: options.method || 'GET',
+      agent: false,
       headers
     }, res => {
       let body = '';
@@ -117,6 +118,49 @@ async function runTests() {
       }
     });
     assert(duplicateSave.data.isDuplicate === true, 'Smart duplicate detection flags identical product URL');
+
+    // 6b. Multi-Collection Support & Wardrobe Photo Item
+    const tripCol = await request('/collections', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${aliceToken}` },
+      body: { title: 'Goa Trip Collection', emoji: '✈️', isPublic: false }
+    });
+    const tripColId = tripCol.data.collection.id;
+
+    const addSecondCol = await request('/products', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${aliceToken}` },
+      body: {
+        title: 'Floral Silk Slip Dress',
+        url: testUrl,
+        collectionId: tripColId,
+        price: 899
+      }
+    });
+    assert(
+      addSecondCol.data.isDuplicate === false &&
+      addSecondCol.data.addedToCollection === true &&
+      addSecondCol.data.product.collectionIds.includes(collectionId) &&
+      addSecondCol.data.product.collectionIds.includes(tripColId),
+      'Same product can belong to multiple collections without duplicating records'
+    );
+
+    const wardrobeRes = await request('/products', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${aliceToken}` },
+      body: {
+        title: 'White Linen Beach Co-ord',
+        platform: 'Own Wardrobe',
+        category: 'tops',
+        imageUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/',
+        collectionIds: [tripColId],
+        price: 0
+      }
+    });
+    assert(
+      wardrobeRes.status === 201 && wardrobeRes.data.product.platform === 'Own Wardrobe',
+      'Personal wardrobe photo item saves without URL or price'
+    );
 
     // 7. Price Tracking & History Logging
     const updatePrice = await request(`/products/${productId}`, {

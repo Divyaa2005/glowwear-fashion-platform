@@ -14,6 +14,7 @@ const PLATFORM_COLORS = {
   Nykaa: '#FC2779',
   Zara: '#000000',
   'H&M': '#BA0C2F',
+  'Own Wardrobe': '#c9a84c',
   Other: '#c9a84c'
 };
 
@@ -160,17 +161,25 @@ const ProductCard = ({ product, onUpdated, onDeleted, onTagClick }) => {
 
           {/* Price Row */}
           <div style={styles.priceRow}>
-            <span style={styles.price}>₹{product.price}</span>
-            {product.originalPrice > product.price && (
-              <span style={styles.oldPrice}>₹{product.originalPrice}</span>
+            {Number(product.price) > 0 ? (
+              <>
+                <span style={styles.price}>₹{product.price}</span>
+                {product.originalPrice > product.price && (
+                  <span style={styles.oldPrice}>₹{product.originalPrice}</span>
+                )}
+                <button
+                  style={styles.chartIconBtn}
+                  onClick={() => setShowPriceHistory(true)}
+                  title="View Price Tracking History"
+                >
+                  📈 Price History
+                </button>
+              </>
+            ) : (
+              <span style={{ fontSize: '0.82rem', color: '#c9a84c', fontWeight: 600 }}>
+                📸 Personal Wardrobe
+              </span>
             )}
-            <button
-              style={styles.chartIconBtn}
-              onClick={() => setShowPriceHistory(true)}
-              title="View Price Tracking History"
-            >
-              📈 Price History
-            </button>
           </div>
 
           {/* Note Preview */}
@@ -211,7 +220,7 @@ const ProductCard = ({ product, onUpdated, onDeleted, onTagClick }) => {
                 View on {product.platform || 'Store'} ↗
               </a>
             ) : (
-              <div style={styles.primaryCtaDisabled}>Saved Item</div>
+              <div style={styles.primaryCtaDisabled}>📸 My Wardrobe</div>
             )}
 
             <button

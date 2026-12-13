@@ -234,6 +234,7 @@ const Dashboard = () => {
             <option value="AJIO">AJIO</option>
             <option value="Meesho">Meesho</option>
             <option value="Nykaa">Nykaa</option>
+            <option value="Own Wardrobe">Own Wardrobe</option>
             <option value="Other">Other</option>
           </select>
 

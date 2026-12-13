@@ -71,10 +71,11 @@ router.post('/', async (req, res) => {
       });
     }
 
-    res.status(201).json({
+    res.status(result.addedToCollection ? 200 : 201).json({
       success: true,
       isDuplicate: false,
-      message: 'Product saved to your GlowWear universe! ✨',
+      addedToCollection: Boolean(result.addedToCollection),
+      message: result.message || 'Product saved to your GlowWear universe! ✨',
       product: result.product
     });
   } catch (err) {

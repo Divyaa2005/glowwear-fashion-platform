@@ -320,7 +320,16 @@ async function writeLocalDbFile() {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const tempFile = DB_FILE + '.tmp';
     await fs.writeFile(tempFile, JSON.stringify(inMemoryDb, null, 2), 'utf-8');
-    await fs.rename(tempFile, DB_FILE);
+    try {
+      await fs.rename(tempFile, DB_FILE);
+    } catch (renameErr) {
+      if (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY') {
+        await fs.writeFile(DB_FILE, JSON.stringify(inMemoryDb, null, 2), 'utf-8');
+        await fs.unlink(tempFile).catch(() => {});
+      } else {
+        throw renameErr;
+      }
+    }
   } catch (err) {
     if ((err.code === 'EROFS' || err.code === 'EACCES') && DATA_DIR !== os.tmpdir()) {
       DATA_DIR = os.tmpdir();
@@ -523,6 +532,28 @@ async function getAllUsers() {
   });
 }
 
+function getProductCollectionIds(product) {
+  const set = new Set();
+  if (Array.isArray(product.collectionIds)) {
+    product.collectionIds.filter(Boolean).forEach(id => set.add(id));
+  }
+  if (product.collectionId) {
+    set.add(product.collectionId);
+  }
+  return Array.from(set);
+}
+
+function normalizeCollectionIdsInput(collectionIds, collectionId) {
+  const set = new Set();
+  if (Array.isArray(collectionIds)) {
+    collectionIds.filter(Boolean).forEach(id => set.add(id));
+  }
+  if (collectionId) {
+    set.add(collectionId);
+  }
+  return Array.from(set);
+}
+
 // ──────────────────────────────────────────────
 // COLLECTION OPERATIONS
 // ──────────────────────────────────────────────
@@ -531,7 +562,9 @@ async function getCollectionsByUser(userId) {
   const db = await getDb();
   const userCollections = db.collections.filter(c => c.userId === userId);
   return userCollections.map(col => {
-    const colProducts = db.products.filter(p => p.collectionId === col.id && p.userId === userId);
+    const colProducts = db.products.filter(
+      p => p.userId === userId && getProductCollectionIds(p).includes(col.id)
+    );
     return {
       ...col,
       itemCount: colProducts.length,
@@ -556,7 +589,9 @@ async function getCollectionByShareId(shareId) {
   if (!col.isPublic) throw new Error('This collection is private.');
   
   const owner = db.users.find(u => u.id === col.userId);
-  const products = db.products.filter(p => p.collectionId === col.id && p.userId === col.userId);
+  const products = db.products.filter(
+    p => p.userId === col.userId && getProductCollectionIds(p).includes(col.id)
+  );
 
   return {
     ...col,
@@ -607,8 +642,10 @@ async function deleteCollection(colId, userId) {
 
   db.collections.splice(index, 1);
   db.products.forEach(p => {
-    if (p.collectionId === colId && p.userId === userId) {
-      p.collectionId = null;
+    if (p.userId === userId) {
+      const ids = getProductCollectionIds(p).filter(id => id !== colId);
+      p.collectionIds = ids;
+      p.collectionId = ids[0] || null;
     }
   });
 
@@ -625,7 +662,7 @@ async function getProductsByUser(userId, filters = {}) {
   let items = db.products.filter(p => p.userId === userId);
 
   if (filters.collectionId) {
-    items = items.filter(p => p.collectionId === filters.collectionId);
+    items = items.filter(p => getProductCollectionIds(p).includes(filters.collectionId));
   }
 
   if (filters.isWishlisted !== undefined) {
@@ -699,10 +736,25 @@ async function findProductByUrl(userId, url) {
 async function createProduct(userId, productData) {
   const db = await getDb();
   const normalizedUrl = normalizeUrl(productData.url);
+  const targetCollectionIds = normalizeCollectionIdsInput(productData.collectionIds, productData.collectionId);
 
   if (normalizedUrl) {
     const existing = db.products.find(p => p.userId === userId && normalizeUrl(p.url) === normalizedUrl);
     if (existing) {
+      const existingIds = getProductCollectionIds(existing);
+      const newIds = targetCollectionIds.filter(id => !existingIds.includes(id));
+      if (newIds.length > 0) {
+        const merged = [...existingIds, ...newIds];
+        existing.collectionIds = merged;
+        existing.collectionId = merged[0] || null;
+        await persistDb();
+        return {
+          isDuplicate: false,
+          addedToCollection: true,
+          message: 'Already saved — added to your selected collection too! ✨',
+          product: existing
+        };
+      }
       return {
         isDuplicate: true,
         existingProduct: existing,
@@ -719,7 +771,7 @@ async function createProduct(userId, productData) {
     userId,
     title: (productData.title || 'Saved Product').trim(),
     type: productData.type || 'Fashion Item',
-    category: (productData.category || 'dresses').toLowerCase(),
+    category: (productData.category || 'other').toLowerCase(),
     price: parsedPrice,
     originalPrice: parsedOriginalPrice,
     platform: productData.platform || 'Other',
@@ -727,7 +779,8 @@ async function createProduct(userId, productData) {
     imageUrl: productData.imageUrl || '',
     stars: Number(productData.stars) || 4.5,
     reviews: Number(productData.reviews) || 1,
-    collectionId: productData.collectionId || null,
+    collectionId: targetCollectionIds[0] || null,
+    collectionIds: targetCollectionIds,
     isWishlisted: productData.isWishlisted !== undefined ? Boolean(productData.isWishlisted) : true,
     status: productData.status || 'saved',
     tags: Array.isArray(productData.tags) ? productData.tags.map(t => t.startsWith('#') ? t : '#' + t) : [],
@@ -749,12 +802,18 @@ async function updateProduct(productId, userId, updates) {
   if (!product) throw new Error('Product not found.');
   if (product.userId !== userId) throw new Error('Unauthorized: You do not own this product.');
 
-  const editableFields = ['title', 'category', 'type', 'platform', 'url', 'imageUrl', 'collectionId', 'isWishlisted', 'status', 'tags', 'notes'];
+  const editableFields = ['title', 'category', 'type', 'platform', 'url', 'imageUrl', 'isWishlisted', 'status', 'tags', 'notes'];
   editableFields.forEach(field => {
     if (updates[field] !== undefined) {
       product[field] = updates[field];
     }
   });
+
+  if (updates.collectionIds !== undefined || updates.collectionId !== undefined) {
+    const nextIds = normalizeCollectionIdsInput(updates.collectionIds, updates.collectionId);
+    product.collectionIds = nextIds;
+    product.collectionId = nextIds[0] || null;
+  }
 
   if (updates.price !== undefined) {
     const newPrice = Number(updates.price);

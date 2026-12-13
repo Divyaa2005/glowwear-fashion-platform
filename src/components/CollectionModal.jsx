@@ -3,7 +3,13 @@ import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
-const EMOJI_OPTIONS = ['🛍️', '👗', '👠', '💍', '👜', '🥻', '✨', '🎁', '💄', '☀️', '🌸', '🖤'];
+const EMOJI_OPTIONS = ['🛍️', '✈️', '🏖️', '👗', '🧥', '📸', '👠', '💍', '👜', '🥻', '✨', '🎁'];
+const COLLECTION_PRESETS = [
+  { emoji: '✈️', title: 'Trip Collection', desc: 'Favorite outfits packed for my trip' },
+  { emoji: '📸', title: 'My Wardrobe', desc: 'Pictures of my own favorite clothes' },
+  { emoji: '👗', title: 'Party Outfits', desc: 'Dresses, heels & evening looks' },
+  { emoji: '💍', title: 'Wedding & Ethnic', desc: 'Sarees, kurtas & jewellery' }
+];
 
 const CollectionModal = ({ isOpen, onClose, onCollectionSaved, collection = null }) => {
   const { isGuest } = useAuth();
@@ -72,6 +78,33 @@ const CollectionModal = ({ isOpen, onClose, onCollectionSaved, collection = null
 
         <form onSubmit={handleSubmit} style={styles.form}>
           
+          {!collection && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {COLLECTION_PRESETS.map(p => (
+                <button
+                  key={p.title}
+                  type="button"
+                  onClick={() => {
+                    setEmoji(p.emoji);
+                    setTitle(p.title);
+                    if (!description) setDescription(p.desc);
+                  }}
+                  style={{
+                    background: 'rgba(201,168,76,0.08)',
+                    border: '1px solid rgba(201,168,76,0.25)',
+                    color: '#e8cb80',
+                    padding: '0.35rem 0.7rem',
+                    borderRadius: '50px',
+                    fontSize: '0.75rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {p.emoji} {p.title}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Emoji picker */}
           <div style={styles.field}>
             <label style={styles.label}>Collection Icon</label>

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { compressImageFile } from '../utils/imageUtils';
 
-const PLATFORMS = ['Myntra', 'Flipkart', 'Amazon', 'AJIO', 'Meesho', 'Nykaa', 'Zara', 'H&M', 'Other'];
+const PLATFORMS = ['Myntra', 'Flipkart', 'Amazon', 'AJIO', 'Meesho', 'Nykaa', 'Zara', 'H&M', 'Own Wardrobe', 'Other'];
 const CATEGORIES = [
   { id: 'dresses', label: 'Dresses' },
   { id: 'shoes', label: 'Shoes' },
@@ -94,8 +95,10 @@ function parseUrlHints(rawUrl) {
 
 const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId = '' }) => {
   const toast = useToast();
+  const [entryMode, setEntryMode] = useState('link'); // 'link' | 'photo'
   const [url, setUrl] = useState('');
   const [extracting, setExtracting] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [saving, setSaving] = useState(false);
   const [duplicateWarning, setDuplicateWarning] = useState(null);
   const [manualNotice, setManualNotice] = useState('');
@@ -108,7 +111,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
     imageUrl: '',
     platform: 'Myntra',
     category: 'dresses',
-    collectionId: initialCollectionId || '',
+    collectionIds: initialCollectionId ? [initialCollectionId] : [],
     status: 'saved',
     tags: '',
     notes: '',
@@ -124,7 +127,12 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
           if (res.success) {
             setCollections(res.collections);
             if (initialCollectionId) {
-              setForm(prev => ({ ...prev, collectionId: initialCollectionId }));
+              setForm(prev => ({
+                ...prev,
+                collectionIds: prev.collectionIds.includes(initialCollectionId)
+                  ? prev.collectionIds
+                  : [initialCollectionId, ...prev.collectionIds]
+              }));
             }
           }
         })
@@ -133,6 +141,56 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
   }, [isOpen, initialCollectionId]);
 
   if (!isOpen) return null;
+
+  const switchEntryMode = (mode) => {
+    setEntryMode(mode);
+    setDuplicateWarning(null);
+    setManualNotice('');
+    if (mode === 'photo') {
+      setForm(prev => ({
+        ...prev,
+        platform: 'Own Wardrobe',
+        status: prev.status === 'saved' ? 'purchased' : prev.status
+      }));
+    } else {
+      setForm(prev => ({
+        ...prev,
+        platform: prev.platform === 'Own Wardrobe' ? 'Myntra' : prev.platform
+      }));
+    }
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    setUploadingPhoto(true);
+    try {
+      const compressedDataUrl = await compressImageFile(file, 900, 0.78);
+      const baseName = file.name ? file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim() : '';
+      setForm(prev => ({
+        ...prev,
+        imageUrl: compressedDataUrl,
+        title: prev.title || (baseName && baseName.length > 2 && !/^img|pxl|dsc|photo|screenshot/i.test(baseName) ? baseName : prev.title)
+      }));
+      toast.success('Photo ready! ✨');
+    } catch (err) {
+      toast.error(err.message || 'Could not process this image.');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
+  const toggleCollection = (colId) => {
+    setForm(prev => {
+      const exists = prev.collectionIds.includes(colId);
+      const next = exists
+        ? prev.collectionIds.filter(id => id !== colId)
+        : [...prev.collectionIds, colId];
+      return { ...prev, collectionIds: next };
+    });
+  };
 
   const handleUrlChange = (nextUrl) => {
     setUrl(nextUrl);
@@ -221,7 +279,11 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.title.trim() && !url.trim()) {
+    if (entryMode === 'photo' && !form.title.trim() && !form.imageUrl) {
+      toast.error('Please add a photo or outfit name.');
+      return;
+    }
+    if (entryMode === 'link' && !form.title.trim() && !url.trim()) {
       toast.error('Please provide at least a title or URL.');
       return;
     }
@@ -237,9 +299,13 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
         : [];
 
       const { cleanUrl } = extractCleanUrlAndCaption(url);
+      const finalUrl = entryMode === 'photo' ? '' : (cleanUrl || url.trim());
       const payload = {
         ...form,
-        url: cleanUrl || url.trim(),
+        title: form.title.trim() || 'My Outfit Photo',
+        url: finalUrl,
+        collectionIds: form.collectionIds,
+        collectionId: form.collectionIds[0] || '',
         price: Number(form.price) || 0,
         originalPrice: Number(form.originalPrice) || Number(form.price) || 0,
         tags: tagArray
@@ -250,18 +316,19 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
         toast.info(res.message || 'You already saved this item!');
         setDuplicateWarning(res.existingProduct);
       } else {
-        toast.success('Product saved to your collection! ✨');
+        toast.success(res.message || 'Saved to your collection! ✨');
         if (onProductSaved) onProductSaved(res.product);
         handleClose();
       }
     } catch (err) {
-      toast.error(err.message || 'Failed to save product.');
+      toast.error(err.message || 'Failed to save item.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleClose = () => {
+    setEntryMode('link');
     setUrl('');
     setDuplicateWarning(null);
     setManualNotice('');
@@ -273,7 +340,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
       imageUrl: '',
       platform: 'Myntra',
       category: 'dresses',
-      collectionId: '',
+      collectionIds: [],
       status: 'saved',
       tags: '',
       notes: '',
@@ -289,33 +356,97 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
         {/* Header */}
         <div style={styles.header}>
           <div>
-            <div style={styles.eyebrow}>Universal Product Saver</div>
+            <div style={styles.eyebrow}>Universal Product & Wardrobe Saver</div>
             <h2 style={styles.title}>Save to <em style={{ color: '#c9a84c', fontStyle: 'italic' }}>GlowWear</em></h2>
           </div>
           <button style={styles.closeBtn} onClick={handleClose}>✕</button>
         </div>
 
-        {/* URL Input Form */}
-        <div style={styles.urlSection}>
-          <label style={styles.label}>Paste Product URL</label>
-          <div style={styles.urlBar}>
-            <input
-              type="text"
-              placeholder="Paste product link or store share text (Myntra, Flipkart, Amazon...)"
-              value={url}
-              onChange={e => handleUrlChange(e.target.value)}
-              style={styles.urlInput}
-            />
-            <button
-              type="button"
-              onClick={handleExtract}
-              disabled={extracting}
-              style={styles.fetchBtn}
-            >
-              {extracting ? 'Fetching...' : 'Auto-Fetch ⚡'}
-            </button>
-          </div>
+        {/* Mode Switcher: Web Link vs Personal Clothes Photo */}
+        <div style={styles.modeTabs}>
+          <button
+            type="button"
+            onClick={() => switchEntryMode('link')}
+            style={{
+              ...styles.modeTab,
+              background: entryMode === 'link' ? '#c9a84c' : 'rgba(255,255,255,0.04)',
+              color: entryMode === 'link' ? '#0a090d' : '#8a849a',
+              borderColor: entryMode === 'link' ? '#c9a84c' : 'rgba(255,255,255,0.08)'
+            }}
+          >
+            🔗 Save Web Link
+          </button>
+          <button
+            type="button"
+            onClick={() => switchEntryMode('photo')}
+            style={{
+              ...styles.modeTab,
+              background: entryMode === 'photo' ? '#c9a84c' : 'rgba(255,255,255,0.04)',
+              color: entryMode === 'photo' ? '#0a090d' : '#8a849a',
+              borderColor: entryMode === 'photo' ? '#c9a84c' : 'rgba(255,255,255,0.08)'
+            }}
+          >
+            📸 Add My Clothes Photo
+          </button>
         </div>
+
+        {entryMode === 'link' ? (
+          /* URL Input Form */
+          <div style={styles.urlSection}>
+            <label style={styles.label}>Paste Product URL</label>
+            <div style={styles.urlBar}>
+              <input
+                type="text"
+                placeholder="Paste product link or store share text (Myntra, Flipkart, Amazon...)"
+                value={url}
+                onChange={e => handleUrlChange(e.target.value)}
+                style={styles.urlInput}
+              />
+              <button
+                type="button"
+                onClick={handleExtract}
+                disabled={extracting}
+                style={styles.fetchBtn}
+              >
+                {extracting ? 'Fetching...' : 'Auto-Fetch ⚡'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Own Clothes Photo Upload / Camera Section */
+          <div style={styles.urlSection}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+              <div>
+                <label style={styles.label}>Upload or Snap Your Outfit Photo</label>
+                <div style={{ color: '#8a849a', fontSize: '0.78rem', marginTop: '3px' }}>
+                  Great for Trip Packing, Wedding Wardrobe, or organizing your favorite clothes.
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <label style={styles.uploadLabelBtn}>
+                  {uploadingPhoto ? 'Compressing...' : '🖼️ Choose Photo'}
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+                </label>
+                <label style={styles.cameraLabelBtn}>
+                  📷 Camera
+                  <input type="file" accept="image/*" capture="environment" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+                </label>
+              </div>
+            </div>
+            {form.imageUrl && (
+              <div style={styles.photoPreviewBanner}>
+                <img src={form.imageUrl} alt="Uploaded outfit" style={styles.photoPreviewImg} />
+                <button
+                  type="button"
+                  onClick={() => setForm(prev => ({ ...prev, imageUrl: '' }))}
+                  style={styles.removePhotoBtn}
+                >
+                  Remove Photo
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Duplicate Warning */}
         {duplicateWarning && (
@@ -346,10 +477,10 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
 
             {/* Title */}
             <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Product Name *</label>
+              <label style={styles.label}>{entryMode === 'photo' ? 'Outfit / Clothing Name *' : 'Product Name *'}</label>
               <input
                 type="text"
-                placeholder="e.g. Floral Wrap Midi Dress"
+                placeholder={entryMode === 'photo' ? 'e.g. Goa Beach White Co-ord Set' : 'e.g. Floral Wrap Midi Dress'}
                 value={form.title}
                 onChange={e => setForm({ ...form, title: e.target.value })}
                 style={styles.input}
@@ -359,14 +490,16 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
 
             {/* Price */}
             <div style={styles.field}>
-              <label style={styles.label}>Current Price (₹) *</label>
+              <label style={styles.label}>
+                {entryMode === 'photo' ? 'Price (₹ Optional)' : 'Current Price (₹) *'}
+              </label>
               <input
                 type="number"
-                placeholder="499"
+                placeholder={entryMode === 'photo' ? 'Optional (0 if already owned)' : '499'}
                 value={form.price}
                 onChange={e => setForm({ ...form, price: e.target.value })}
                 style={styles.input}
-                required
+                required={entryMode === 'link'}
               />
             </div>
 
@@ -384,7 +517,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
 
             {/* Platform */}
             <div style={styles.field}>
-              <label style={styles.label}>Shopping Platform</label>
+              <label style={styles.label}>Source / Platform</label>
               <select
                 value={form.platform}
                 onChange={e => setForm({ ...form, platform: e.target.value })}
@@ -410,17 +543,21 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
               </select>
             </div>
 
-            {/* Image URL */}
+            {/* Image URL + Direct Upload Fallback */}
             <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Product Image URL</label>
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+              <label style={styles.label}>Product Image URL or Upload Picture</label>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
-                  type="url"
-                  placeholder="https://..."
+                  type="text"
+                  placeholder="https://... or click Upload Photo"
                   value={form.imageUrl}
                   onChange={e => setForm({ ...form, imageUrl: e.target.value })}
-                  style={{ ...styles.input, flex: 1 }}
+                  style={{ ...styles.input, flex: 1, minWidth: '180px' }}
                 />
+                <label style={styles.inlineUploadBtn}>
+                  {uploadingPhoto ? '...' : '📷 Upload'}
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+                </label>
                 {form.imageUrl && (
                   <div style={styles.previewThumb}>
                     <img src={form.imageUrl} alt="preview" style={styles.thumbImg} onError={e => e.target.style.display = 'none'} />
@@ -429,19 +566,34 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
               </div>
             </div>
 
-            {/* Target Collection */}
-            <div style={styles.field}>
-              <label style={styles.label}>Assign to Collection</label>
-              <select
-                value={form.collectionId}
-                onChange={e => setForm({ ...form, collectionId: e.target.value })}
-                style={styles.select}
-              >
-                <option value="">(No specific collection)</option>
-                {collections.map(c => (
-                  <option key={c.id} value={c.id}>{c.emoji} {c.title}</option>
-                ))}
-              </select>
+            {/* Multi-Collection Selector */}
+            <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
+              <label style={styles.label}>Assign to Collections (Select one or more)</label>
+              {collections.length > 0 ? (
+                <div style={styles.colChipsWrap}>
+                  {collections.map(c => {
+                    const active = form.collectionIds.includes(c.id);
+                    return (
+                      <button
+                        type="button"
+                        key={c.id}
+                        onClick={() => toggleCollection(c.id)}
+                        style={{
+                          ...styles.colChip,
+                          background: active ? 'rgba(201,168,76,0.2)' : 'rgba(255,255,255,0.04)',
+                          borderColor: active ? '#c9a84c' : 'rgba(255,255,255,0.1)',
+                          color: active ? '#e8cb80' : '#8a849a'
+                        }}
+                      >
+                        <span>{c.emoji} {c.title}</span>
+                        {active && <span style={{ fontWeight: 800 }}>✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div style={{ color: '#8a849a', fontSize: '0.8rem' }}>No collections created yet.</div>
+              )}
             </div>
 
             {/* Status */}
@@ -571,6 +723,97 @@ const styles = {
     borderRadius: '16px',
     padding: '1.2rem',
     marginBottom: '1.5rem'
+  },
+  modeTabs: {
+    display: 'flex',
+    gap: '0.6rem',
+    marginBottom: '1rem',
+    flexWrap: 'wrap'
+  },
+  modeTab: {
+    flex: 1,
+    minWidth: '160px',
+    padding: '0.65rem 1rem',
+    borderRadius: '12px',
+    border: '1px solid',
+    fontSize: '0.84rem',
+    fontWeight: 700,
+    cursor: 'pointer',
+    transition: 'all 0.2s'
+  },
+  uploadLabelBtn: {
+    background: 'linear-gradient(135deg, #c9a84c, #e8cb80)',
+    color: '#0a090d',
+    padding: '0.6rem 1rem',
+    borderRadius: '10px',
+    fontWeight: 700,
+    fontSize: '0.82rem',
+    cursor: 'pointer',
+    display: 'inline-block'
+  },
+  cameraLabelBtn: {
+    background: 'rgba(255,255,255,0.06)',
+    border: '1px solid rgba(255,255,255,0.14)',
+    color: '#ffffff',
+    padding: '0.6rem 0.9rem',
+    borderRadius: '10px',
+    fontWeight: 600,
+    fontSize: '0.82rem',
+    cursor: 'pointer',
+    display: 'inline-block'
+  },
+  inlineUploadBtn: {
+    background: 'rgba(201,168,76,0.14)',
+    border: '1px solid rgba(201,168,76,0.35)',
+    color: '#c9a84c',
+    padding: '0.7rem 0.95rem',
+    borderRadius: '10px',
+    fontSize: '0.82rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap'
+  },
+  photoPreviewBanner: {
+    marginTop: '1rem',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '1rem',
+    background: '#18161f',
+    padding: '0.7rem',
+    borderRadius: '12px',
+    border: '1px solid rgba(255,255,255,0.08)'
+  },
+  photoPreviewImg: {
+    width: '72px',
+    height: '72px',
+    borderRadius: '10px',
+    objectFit: 'cover'
+  },
+  removePhotoBtn: {
+    background: 'rgba(212,96,122,0.14)',
+    border: '1px solid rgba(212,96,122,0.35)',
+    color: '#f2839b',
+    padding: '0.45rem 0.85rem',
+    borderRadius: '8px',
+    fontSize: '0.78rem',
+    cursor: 'pointer'
+  },
+  colChipsWrap: {
+    display: 'flex',
+    gap: '0.5rem',
+    flexWrap: 'wrap',
+    marginTop: '0.2rem'
+  },
+  colChip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    padding: '0.45rem 0.85rem',
+    borderRadius: '50px',
+    border: '1px solid',
+    fontSize: '0.8rem',
+    fontWeight: 600,
+    cursor: 'pointer'
   },
   urlBar: {
     display: 'flex',

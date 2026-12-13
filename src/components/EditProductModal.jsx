@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
+import { compressImageFile } from '../utils/imageUtils';
 
-const PLATFORMS = ['Myntra', 'Flipkart', 'Amazon', 'AJIO', 'Meesho', 'Nykaa', 'Zara', 'H&M', 'Other'];
+const PLATFORMS = ['Myntra', 'Flipkart', 'Amazon', 'AJIO', 'Meesho', 'Nykaa', 'Zara', 'H&M', 'Own Wardrobe', 'Other'];
 const CATEGORIES = [
   { id: 'dresses', label: 'Dresses' },
   { id: 'shoes', label: 'Shoes' },
@@ -23,7 +24,7 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
     imageUrl: '',
     platform: 'Myntra',
     category: 'dresses',
-    collectionId: '',
+    collectionIds: [],
     status: 'saved',
     tags: '',
     notes: '',
@@ -34,14 +35,17 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
 
   useEffect(() => {
     if (isOpen && product) {
+      const existingColIds = Array.isArray(product.collectionIds) && product.collectionIds.length > 0
+        ? product.collectionIds
+        : (product.collectionId ? [product.collectionId] : []);
       setForm({
         title: product.title || '',
-        price: product.price || '',
-        originalPrice: product.originalPrice || '',
+        price: product.price !== undefined && product.price !== null ? product.price : '',
+        originalPrice: product.originalPrice !== undefined && product.originalPrice !== null ? product.originalPrice : '',
         imageUrl: product.imageUrl || '',
         platform: product.platform || 'Myntra',
         category: product.category || 'dresses',
-        collectionId: product.collectionId || '',
+        collectionIds: existingColIds,
         status: product.status || 'saved',
         tags: Array.isArray(product.tags) ? product.tags.join(', ') : '',
         notes: product.notes || '',
@@ -56,6 +60,30 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
 
   if (!isOpen || !product) return null;
 
+  const toggleCollection = (colId) => {
+    setForm(prev => {
+      const exists = prev.collectionIds.includes(colId);
+      return {
+        ...prev,
+        collectionIds: exists ? prev.collectionIds.filter(id => id !== colId) : [...prev.collectionIds, colId]
+      };
+    });
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, 900, 0.78);
+      setForm(prev => ({ ...prev, imageUrl: compressed }));
+      toast.success('Photo updated! ✨');
+    } catch (err) {
+      toast.error(err.message || 'Could not process image.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -66,6 +94,8 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
 
       const payload = {
         ...form,
+        collectionIds: form.collectionIds,
+        collectionId: form.collectionIds[0] || '',
         price: Number(form.price) || 0,
         originalPrice: Number(form.originalPrice) || Number(form.price) || 0,
         tags: tagArray
@@ -109,13 +139,12 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
             </div>
 
             <div style={styles.field}>
-              <label style={styles.label}>Price (₹)</label>
+              <label style={styles.label}>Price (₹ Optional)</label>
               <input
                 type="number"
                 value={form.price}
                 onChange={e => setForm({ ...form, price: e.target.value })}
                 style={styles.input}
-                required
               />
             </div>
 
@@ -142,18 +171,33 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
               </select>
             </div>
 
-            <div style={styles.field}>
-              <label style={styles.label}>Move to Collection</label>
-              <select
-                value={form.collectionId}
-                onChange={e => setForm({ ...form, collectionId: e.target.value })}
-                style={styles.select}
-              >
-                <option value="">(None)</option>
-                {collections.map(c => (
-                  <option key={c.id} value={c.id}>{c.emoji} {c.title}</option>
-                ))}
-              </select>
+            <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
+              <label style={styles.label}>Collections (Select one or more)</label>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {collections.map(c => {
+                  const active = form.collectionIds.includes(c.id);
+                  return (
+                    <button
+                      type="button"
+                      key={c.id}
+                      onClick={() => toggleCollection(c.id)}
+                      style={{
+                        padding: '0.45rem 0.85rem',
+                        borderRadius: '50px',
+                        border: '1px solid',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        background: active ? 'rgba(201,168,76,0.2)' : 'rgba(255,255,255,0.04)',
+                        borderColor: active ? '#c9a84c' : 'rgba(255,255,255,0.1)',
+                        color: active ? '#e8cb80' : '#8a849a'
+                      }}
+                    >
+                      {c.emoji} {c.title} {active ? '✓' : ''}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div style={styles.field}>
@@ -179,13 +223,29 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
             </div>
 
             <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Image URL</label>
-              <input
-                type="url"
-                value={form.imageUrl}
-                onChange={e => setForm({ ...form, imageUrl: e.target.value })}
-                style={styles.input}
-              />
+              <label style={styles.label}>Image URL or Upload Picture</label>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  value={form.imageUrl}
+                  onChange={e => setForm({ ...form, imageUrl: e.target.value })}
+                  style={{ ...styles.input, flex: 1 }}
+                />
+                <label style={{
+                  background: 'rgba(201,168,76,0.14)',
+                  border: '1px solid rgba(201,168,76,0.35)',
+                  color: '#c9a84c',
+                  padding: '0.7rem 0.9rem',
+                  borderRadius: '10px',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap'
+                }}>
+                  📷 Upload
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+                </label>
+              </div>
             </div>
 
             <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
