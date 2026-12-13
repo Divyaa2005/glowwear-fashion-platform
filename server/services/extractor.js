@@ -88,7 +88,7 @@ function extractTitleFromUrl(urlString) {
 
     const bestSlug = candidates.sort((a, b) => b.length - a.length)[0];
     const words = bestSlug
-      .replace(/[-_]+/g, ' ')
+      .replace(/[-_+]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .split(' ')
@@ -115,6 +115,13 @@ function isBotOrGenericTitle(title) {
     '403 forbidden',
     '404 not found',
     'security check',
+    'oops',
+    'something went wrong',
+    'please try again',
+    'temporarily unavailable',
+    'site maintenance',
+    'bad gateway',
+    'service unavailable',
     'online shopping site for',
     'online shopping india',
     'flipkart.com',
@@ -392,13 +399,16 @@ async function extractMetadata(rawInput) {
     }
 
     const hasEssentialData = Boolean(extracted.title && extracted.imageUrl && extracted.price);
+    const wasBlockedPage = !extracted.price && !extracted.imageUrl && /oops|something went wrong|access denied|captcha/i.test(html);
 
     return {
       success: true,
       needsManualInput: !hasEssentialData,
       message: hasEssentialData
         ? `Successfully fetched product details from ${platform}! ✨`
-        : `${platform} limited live scraping, so we pre-filled what we detected. Please complete any missing fields.`,
+        : wasBlockedPage
+          ? `${platform} blocked live price/image lookup from the cloud server, so we kept Platform, Category & Title from your link. Please enter Price & Image below.`
+          : `${platform} limited live scraping, so we pre-filled what we detected. Please complete any missing fields.`,
       extracted
     };
   } catch (err) {

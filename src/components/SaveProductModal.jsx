@@ -65,7 +65,7 @@ function parseUrlHints(rawUrl) {
     if (segments.length > 0) {
       const bestSlug = segments.sort((a, b) => b.length - a.length)[0];
       title = bestSlug
-        .replace(/[-_]+/g, ' ')
+        .replace(/[-_+]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
         .split(' ')
@@ -249,10 +249,11 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
         const res = extractOutcome.value;
         const ext = res.extracted;
         if (ext.url) setUrl(ext.url);
+        const isJunkTitle = /oops|something went wrong|access denied|robot check|403 forbidden/i.test(ext.title || '');
 
         setForm(prev => ({
           ...prev,
-          title: ext.title || prev.title,
+          title: (!isJunkTitle && ext.title) ? ext.title : prev.title,
           price: ext.price || prev.price,
           originalPrice: ext.originalPrice || ext.price || prev.originalPrice,
           imageUrl: ext.imageUrl || prev.imageUrl,
