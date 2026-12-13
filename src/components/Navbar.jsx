@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import SaveProductModal from './SaveProductModal';
 
 const Navbar = () => {
-  const { user, logout } = useAuth();
+  const { user, isGuest, logout, enterGuestMode } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -18,15 +18,23 @@ const Navbar = () => {
   };
 
   const handleSaveClick = () => {
-    if (!user) {
-      navigate('/login?redirect=save');
-      return;
+    if (!user && !isGuest) {
+      enterGuestMode();
     }
     setShowSaveModal(true);
     setMobileMenuOpen(false);
   };
 
+  const handleOpenGuestCollections = () => {
+    if (!user && !isGuest) {
+      enterGuestMode();
+    }
+    setMobileMenuOpen(false);
+    navigate('/collections');
+  };
+
   const isActive = (path) => location.pathname === path;
+  const hasWorkspace = Boolean(user || isGuest);
 
   return (
     <>
@@ -43,7 +51,7 @@ const Navbar = () => {
 
           {/* Desktop Nav Links */}
           <nav style={styles.desktopLinks}>
-            {user ? (
+            {hasWorkspace ? (
               <>
                 <Link to="/dashboard" style={{ ...styles.navLink, color: isActive('/dashboard') ? '#c9a84c' : '#ffffff' }}>
                   Dashboard
@@ -54,7 +62,7 @@ const Navbar = () => {
                 <Link to="/wishlist" style={{ ...styles.navLink, color: isActive('/wishlist') ? '#d4607a' : '#ffffff' }}>
                   ❤️ Wishlist
                 </Link>
-                {user.role === 'ADMIN' && (
+                {user?.role === 'ADMIN' && (
                   <Link to="/admin" style={{ ...styles.navLink, color: isActive('/admin') ? '#c9a84c' : '#8a849a' }}>
                     ⚙️ Admin
                   </Link>
@@ -68,6 +76,13 @@ const Navbar = () => {
                 <a href="#how-it-works" style={styles.navLink}>
                   How It Works
                 </a>
+                <button
+                  type="button"
+                  onClick={handleOpenGuestCollections}
+                  style={{ ...styles.navLink, background: 'none', border: 'none', color: '#c9a84c', padding: 0 }}
+                >
+                  Collections (No Login)
+                </button>
               </>
             )}
           </nav>
@@ -91,6 +106,11 @@ const Navbar = () => {
               </div>
             ) : (
               <div style={styles.authBtns}>
+                {isGuest && (
+                  <span style={styles.guestBadge} title="Collections are saved locally in this browser">
+                    Guest Mode
+                  </span>
+                )}
                 <Link to="/login" style={styles.loginBtn}>Login</Link>
                 <Link to="/signup" style={styles.signupBtn}>Sign Up</Link>
               </div>
@@ -111,10 +131,14 @@ const Navbar = () => {
         {/* Mobile Dropdown Drawer */}
         {mobileMenuOpen && (
           <div style={styles.mobileDrawer}>
-            {user ? (
+            {hasWorkspace ? (
               <>
                 <div style={styles.mobileUserHeader}>
-                  Signed in as <strong>{user.name}</strong> ({user.email})
+                  {user ? (
+                    <>Signed in as <strong>{user.name}</strong> ({user.email})</>
+                  ) : (
+                    <>Using <strong>Guest Mode</strong> (Saved in browser)</>
+                  )}
                 </div>
                 <Link to="/dashboard" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
                   📊 Dashboard
@@ -125,23 +149,46 @@ const Navbar = () => {
                 <Link to="/wishlist" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
                   ❤️ Wishlist
                 </Link>
-                <Link to="/profile" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
-                  👤 Account Profile
-                </Link>
-                {user.role === 'ADMIN' && (
+                {user && (
+                  <Link to="/profile" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
+                    👤 Account Profile
+                  </Link>
+                )}
+                {user?.role === 'ADMIN' && (
                   <Link to="/admin" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
                     ⚙️ Admin Analytics
                   </Link>
                 )}
-                <button onClick={handleLogout} style={styles.mobileLogoutBtn}>
-                  Logout
-                </button>
+                {user ? (
+                  <button onClick={handleLogout} style={styles.mobileLogoutBtn}>
+                    Logout
+                  </button>
+                ) : (
+                  <>
+                    <Link to="/login" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
+                      🔐 Login
+                    </Link>
+                    <Link to="/signup" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
+                      ✨ Create Account
+                    </Link>
+                    <button onClick={handleLogout} style={styles.mobileLogoutBtn}>
+                      Exit Guest Mode
+                    </button>
+                  </>
+                )}
               </>
             ) : (
               <>
                 <Link to="/" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
                   Home
                 </Link>
+                <button
+                  type="button"
+                  onClick={handleOpenGuestCollections}
+                  style={{ ...styles.mobileLink, background: 'none', border: 'none', textAlign: 'left', color: '#c9a84c', cursor: 'pointer' }}
+                >
+                  📁 Collections (No Login)
+                </button>
                 <Link to="/login" style={styles.mobileLink} onClick={() => setMobileMenuOpen(false)}>
                   Login
                 </Link>
@@ -162,10 +209,9 @@ const Navbar = () => {
         isOpen={showSaveModal}
         onClose={() => setShowSaveModal(false)}
         onProductSaved={() => {
-          if (location.pathname === '/dashboard' || location.pathname === '/collections' || location.pathname === '/wishlist') {
-            window.location.reload();
-          } else {
-            navigate('/dashboard');
+          window.dispatchEvent(new CustomEvent('glowwear:data-updated'));
+          if (location.pathname !== '/dashboard' && location.pathname !== '/collections' && location.pathname !== '/wishlist') {
+            navigate('/collections');
           }
         }}
       />
@@ -289,6 +335,15 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: '0.6rem'
+  },
+  guestBadge: {
+    fontSize: '0.72rem',
+    color: '#c9a84c',
+    background: 'rgba(201,168,76,0.12)',
+    border: '1px solid rgba(201,168,76,0.3)',
+    padding: '0.35rem 0.7rem',
+    borderRadius: '50px',
+    fontWeight: 600
   },
   loginBtn: {
     color: '#8a849a',

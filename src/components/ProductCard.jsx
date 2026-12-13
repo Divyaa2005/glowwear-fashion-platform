@@ -18,7 +18,7 @@ const PLATFORM_COLORS = {
 };
 
 const ProductCard = ({ product, onUpdated, onDeleted, onTagClick }) => {
-  const { user } = useAuth();
+  const { user, isGuest } = useAuth();
   const toast = useToast();
 
   const [showPriceHistory, setShowPriceHistory] = useState(false);
@@ -36,8 +36,8 @@ const ProductCard = ({ product, onUpdated, onDeleted, onTagClick }) => {
   const platformColor = PLATFORM_COLORS[product.platform] || '#c9a84c';
 
   const handleToggleWishlist = async () => {
-    if (!user) {
-      toast.warning('Please log in to save items to your wishlist.');
+    if (!user && !isGuest) {
+      toast.warning('Please log in or use Guest Mode to save items to your wishlist.');
       return;
     }
     setIsUpdating(true);

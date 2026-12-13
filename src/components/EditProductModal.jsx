@@ -163,7 +163,7 @@ const EditProductModal = ({ isOpen, onClose, product, onUpdated }) => {
                 onChange={e => setForm({ ...form, platform: e.target.value })}
                 style={styles.select}
               >
-                {PLATFORMS.map(p => <option key={p} value={p}>{p}</option>)}
+                {(PLATFORMS.includes(form.platform) ? PLATFORMS : [...PLATFORMS, form.platform]).map(p => <option key={p} value={p}>{p}</option>)}
               </select>
             </div>
 

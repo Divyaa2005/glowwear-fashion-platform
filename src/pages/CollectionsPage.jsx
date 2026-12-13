@@ -36,6 +36,12 @@ const CollectionsPage = () => {
     fetchCollections();
   }, [fetchCollections]);
 
+  useEffect(() => {
+    const handleRefresh = () => fetchCollections();
+    window.addEventListener('glowwear:data-updated', handleRefresh);
+    return () => window.removeEventListener('glowwear:data-updated', handleRefresh);
+  }, [fetchCollections]);
+
   const handleCopyShareLink = (shareId, e) => {
     e.preventDefault();
     e.stopPropagation();

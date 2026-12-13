@@ -1,3 +1,5 @@
+import { guestStore, isGuestActive } from './guestStore';
+
 const API_BASE = '/api';
 
 async function request(endpoint, options = {}) {
@@ -36,6 +38,9 @@ async function request(endpoint, options = {}) {
 }
 
 export const api = {
+  // System
+  getHealth: () => request('/health'),
+
   // Auth
   register: (name, email, password) => request('/auth/register', { method: 'POST', body: { name, email, password } }),
   login: (email, password) => request('/auth/login', { method: 'POST', body: { email, password } }),
@@ -46,14 +51,15 @@ export const api = {
   resetPassword: (email, newPassword) => request('/auth/reset-password', { method: 'POST', body: { email, newPassword } }),
 
   // Collections
-  getCollections: () => request('/collections'),
-  getCollection: (id) => request(`/collections/${id}`),
-  createCollection: (colData) => request('/collections', { method: 'POST', body: colData }),
-  updateCollection: (id, updates) => request(`/collections/${id}`, { method: 'PUT', body: updates }),
-  deleteCollection: (id) => request(`/collections/${id}`, { method: 'DELETE' }),
+  getCollections: () => (isGuestActive() ? guestStore.getCollections() : request('/collections')),
+  getCollection: (id) => (isGuestActive() ? guestStore.getCollection(id) : request(`/collections/${id}`)),
+  createCollection: (colData) => (isGuestActive() ? guestStore.createCollection(colData) : request('/collections', { method: 'POST', body: colData })),
+  updateCollection: (id, updates) => (isGuestActive() ? guestStore.updateCollection(id, updates) : request(`/collections/${id}`, { method: 'PUT', body: updates })),
+  deleteCollection: (id) => (isGuestActive() ? guestStore.deleteCollection(id) : request(`/collections/${id}`, { method: 'DELETE' })),
 
   // Products
   getProducts: (params = {}) => {
+    if (isGuestActive()) return guestStore.getProducts(params);
     const searchParams = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') searchParams.append(k, v);
@@ -61,11 +67,11 @@ export const api = {
     const qs = searchParams.toString();
     return request(`/products${qs ? '?' + qs : ''}`);
   },
-  getMetrics: () => request('/products/metrics'),
-  checkDuplicate: (url) => request('/products/check-duplicate', { method: 'POST', body: { url } }),
-  createProduct: (productData) => request('/products', { method: 'POST', body: productData }),
-  updateProduct: (id, updates) => request(`/products/${id}`, { method: 'PUT', body: updates }),
-  deleteProduct: (id) => request(`/products/${id}`, { method: 'DELETE' }),
+  getMetrics: () => (isGuestActive() ? guestStore.getMetrics() : request('/products/metrics')),
+  checkDuplicate: (url) => (isGuestActive() ? guestStore.checkDuplicate(url) : request('/products/check-duplicate', { method: 'POST', body: { url } })),
+  createProduct: (productData) => (isGuestActive() ? guestStore.createProduct(productData) : request('/products', { method: 'POST', body: productData })),
+  updateProduct: (id, updates) => (isGuestActive() ? guestStore.updateProduct(id, updates) : request(`/products/${id}`, { method: 'PUT', body: updates })),
+  deleteProduct: (id) => (isGuestActive() ? guestStore.deleteProduct(id) : request(`/products/${id}`, { method: 'DELETE' })),
 
   // Scraping / Universal extraction
   extractUrlMetadata: (url) => request('/scrape/extract', { method: 'POST', body: { url } }),

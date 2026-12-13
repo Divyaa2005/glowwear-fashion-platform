@@ -177,7 +177,7 @@ async function runTests() {
       'Admin successfully fetches platform analytics with user & platform distributions'
     );
 
-    // 11. URL Metadata Extraction Endpoint
+    // 11. URL Metadata Extraction Endpoint (also works without login for Guest Mode + handles share text)
     const scrapeTest = await request('/scrape/extract', {
       method: 'POST',
       headers: { Authorization: `Bearer ${aliceToken}` },
@@ -186,6 +186,18 @@ async function runTests() {
     assert(
       scrapeTest.status === 200 && scrapeTest.data.extracted.platform === 'Myntra',
       'URL extractor auto-detects platform and handles extraction gracefully'
+    );
+
+    const guestScrapeTest = await request('/scrape/extract', {
+      method: 'POST',
+      body: { url: 'Take a look at this Aurbhi Kurta Set on Flipkart https://www.flipkart.com/aurbhi-women-kurta-pant-attached-dupatta-set/p/itm123456' }
+    });
+    assert(
+      guestScrapeTest.status === 200 &&
+      guestScrapeTest.data.extracted.platform === 'Flipkart' &&
+      guestScrapeTest.data.extracted.category === 'ethnic' &&
+      guestScrapeTest.data.extracted.title.includes('Aurbhi Women Kurta'),
+      'Guest URL extractor parses mobile share text, platform, ethnic category, and title'
     );
 
     // 12. Password Reset Flow

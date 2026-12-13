@@ -1,21 +1,42 @@
 const cheerio = require('cheerio');
 
+// Extract clean http(s) URL and optional share caption from pasted text
+function parseSharedInput(rawInput) {
+  const input = (rawInput || '').trim();
+  if (!input) return { url: '', shareCaption: '' };
+
+  const urlMatch = input.match(/https?:\/\/[^\s<>"{}|\\^`\[\]]+/i);
+  if (urlMatch) {
+    const extractedUrl = urlMatch[0].replace(/[),.;!?]+$/, '');
+    const remainder = input
+      .replace(urlMatch[0], ' ')
+      .replace(/take a look at this|check out this|on flipkart|on amazon|on myntra|on meesho|on ajio|limited-time deal:?/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return { url: extractedUrl, shareCaption: remainder };
+  }
+
+  return {
+    url: /^https?:\/\//i.test(input) ? input : 'https://' + input,
+    shareCaption: ''
+  };
+}
+
 // Detect platform from URL hostname
 function detectPlatform(urlString) {
   try {
     const parsed = new URL(urlString);
     const host = parsed.hostname.toLowerCase();
-    if (host.includes('myntra.com')) return 'Myntra';
+    if (host.includes('myntra.com') || host.includes('mynt.it')) return 'Myntra';
     if (host.includes('flipkart.com') || host.includes('fkrt.it')) return 'Flipkart';
     if (host.includes('amazon.') || host.includes('amzn.')) return 'Amazon';
     if (host.includes('ajio.com')) return 'AJIO';
     if (host.includes('meesho.com')) return 'Meesho';
-    if (host.includes('nykaa.')) return 'Nykaa';
+    if (host.includes('nykaa.') || host.includes('nykaafashion.')) return 'Nykaa';
     if (host.includes('zara.com')) return 'Zara';
     if (host.includes('hm.com')) return 'H&M';
     if (host.includes('urbanic.com')) return 'Urbanic';
 
-    // Extract base domain as clean name
     const parts = host.replace(/^www\./, '').split('.');
     if (parts.length >= 2) {
       const name = parts[0];
@@ -29,15 +50,15 @@ function detectPlatform(urlString) {
 
 // Detect category from URL tokens or title
 function detectCategory(urlString, text = '') {
-  const combined = (urlString + ' ' + text).toLowerCase();
-  if (/(saree|salwar|kurta|kurti|lehenga|ethnic|anarkali|dupatta|palazzo|sharara|suit\b|churidar|ethnic)/.test(combined)) return 'ethnic';
-  if (/(dress|gown|frock|jumpsuit|romper|midi|maxi)/.test(combined)) return 'dresses';
-  if (/(shoe|sneaker|heel|sandal|flat|boot|footwear|slipper|loafer|jutti|mojari|mule|wedge)/.test(combined)) return 'shoes';
-  if (/(makeup|lipstick|kajal|foundation|eyeliner|mascara|blush|serum|gloss|concealer|compact|perfume)/.test(combined)) return 'makeup';
-  if (/(bag|tote|clutch|purse|backpack|handbag|sling|wallet|satchel)/.test(combined)) return 'bags';
-  if (/(jewel|earring|necklace|jhumka|ring|pendant|bracelet|bangle|choker|anklet|mangalsutra)/.test(combined)) return 'jewellery';
-  if (/(top|tshirt|t-shirt|shirt|blouse|crop|sweater|cardigan|hoodie|jacket|blazer)/.test(combined)) return 'tops';
-  return 'dresses';
+  const combined = `${urlString} ${text}`.toLowerCase();
+  if (/(saree|salwar|kurta|kurti|lehenga|ethnic|anarkali|dupatta|palazzo|sharara|\bsuit\b|churidar)/.test(combined)) return 'ethnic';
+  if (/(\bdress\b|dresses|gown|frock|jumpsuit|romper|midi|maxi)/.test(combined)) return 'dresses';
+  if (/(shoe|sneaker|heel|sandal|\bflat\b|flats|boot|footwear|slipper|loafer|jutti|mojari|mule|wedge)/.test(combined)) return 'shoes';
+  if (/(makeup|lipstick|\blip\b|kajal|foundation|eyeliner|mascara|blush|serum|gloss|concealer|compact|perfume|primer|skincare|sunscreen|moisturizer|toner)/.test(combined)) return 'makeup';
+  if (/(\bbag\b|bags|tote|clutch|purse|backpack|handbag|sling|wallet|satchel)/.test(combined)) return 'bags';
+  if (/(jewel|earring|necklace|jhumka|\bring\b|pendant|bracelet|bangle|choker|anklet|mangalsutra)/.test(combined)) return 'jewellery';
+  if (/(\btop\b|tops|tshirt|t-shirt|\bshirt\b|blouse|crop|sweater|cardigan|hoodie|jacket|blazer|jeans|trouser|pant)/.test(combined)) return 'tops';
+  return 'other';
 }
 
 // Extract readable product title from URL slug as fallback
@@ -50,11 +71,10 @@ function extractTitleFromUrl(urlString) {
       .filter(Boolean);
 
     const ignoreSegments = new Set([
-      'p', 'dp', 'gp', 'product', 'products', 'buy', 'item', 'dl', 's', 'w', 'ref',
-      'dresses', 'shoes', 'makeup', 'bags', 'jewellery', 'ethnic', 'tops', 'women', 'men'
+      'p', 'dp', 'gp', 'product', 'products', 'buy', 'item', 'dl', 's', 'w', 'ref', 'd',
+      'dresses', 'shoes', 'makeup', 'bags', 'jewellery', 'ethnic', 'tops', 'women', 'men', 'catalogue'
     ]);
 
-    // Filter meaningful slug segments (contain letters & hyphens/words, not pure IDs)
     const candidates = segments.filter(seg => {
       const lower = seg.toLowerCase();
       if (ignoreSegments.has(lower)) return false;
@@ -66,7 +86,6 @@ function extractTitleFromUrl(urlString) {
 
     if (candidates.length === 0) return '';
 
-    // Pick the longest descriptive slug
     const bestSlug = candidates.sort((a, b) => b.length - a.length)[0];
     const words = bestSlug
       .replace(/[-_]+/g, ' ')
@@ -104,16 +123,33 @@ function isBotOrGenericTitle(title) {
     'ajio.com',
     'meesho.com',
     'page not found',
+    'attention required',
     'error'
   ];
   return lower.length < 3 || blockedPatterns.some(p => lower.includes(p));
 }
 
-// Parse price from string
+function cleanProductTitle(rawTitle) {
+  if (!rawTitle) return '';
+  return rawTitle
+    .split('|')[0]
+    .replace(/^Buy\s+/i, '')
+    .replace(/\s*-\s*Buy\s+.*$/i, '')
+    .replace(/\s*:\s*Amazon\.(in|com).*$/i, '')
+    .replace(/\s*Online at Best Price.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Parse price from string or number
 function parsePrice(text) {
-  if (!text) return null;
-  const clean = text.toString().replace(/[,\s]/g, '');
-  const match = clean.match(/(?:₹|rs\.?|inr)?(\d+(?:\.\d{1,2})?)/i);
+  if (text === null || text === undefined || text === '') return null;
+  if (typeof text === 'number') {
+    const num = Math.round(text);
+    return isNaN(num) || num <= 0 ? null : num;
+  }
+  const clean = text.toString().replace(/[,]/g, '').trim();
+  const match = clean.match(/(?:₹|rs\.?|inr|£|\$|€)?\s*(\d+(?:\.\d{1,2})?)/i);
   if (match && match[1]) {
     const num = Math.round(parseFloat(match[1]));
     return isNaN(num) || num <= 0 ? null : num;
@@ -121,36 +157,50 @@ function parsePrice(text) {
   return null;
 }
 
-async function extractMetadata(rawUrl) {
-  let url = rawUrl ? rawUrl.trim() : '';
-  if (!url) {
+function resolveImageUrl(rawSrc, baseUrl) {
+  if (!rawSrc || typeof rawSrc !== 'string') return '';
+  const trimmed = rawSrc.trim();
+  if (!trimmed || trimmed.startsWith('data:')) return '';
+  if (trimmed.startsWith('//')) return 'https:' + trimmed;
+  try {
+    return new URL(trimmed, baseUrl).toString();
+  } catch (e) {
+    return trimmed;
+  }
+}
+
+async function extractMetadata(rawInput) {
+  const { url: initialUrl, shareCaption } = parseSharedInput(rawInput);
+  if (!initialUrl) {
     throw new Error('Please provide a valid product URL.');
   }
 
-  // Ensure http / https
-  if (!/^https?:\/\//i.test(url)) {
-    url = 'https://' + url;
+  try {
+    new URL(initialUrl);
+  } catch (e) {
+    throw new Error('Please enter a valid http/https product URL.');
   }
 
-  const platform = detectPlatform(url);
-  const slugTitle = extractTitleFromUrl(url);
-  const category = detectCategory(url, slugTitle);
+  let finalUrl = initialUrl;
+  let platform = detectPlatform(finalUrl);
+  let slugTitle = extractTitleFromUrl(finalUrl) || (shareCaption && shareCaption.length >= 4 ? shareCaption.slice(0, 120) : '');
+  let category = detectCategory(finalUrl, slugTitle);
 
-  let extracted = {
+  const extracted = {
     title: slugTitle,
     price: null,
     originalPrice: null,
     imageUrl: '',
     platform,
     category,
-    url
+    url: finalUrl
   };
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000); // Fast 4s timeout to stay well under Vercel 10s limit
+    const timeout = setTimeout(() => controller.abort(), 5000);
 
-    const response = await fetch(url, {
+    const response = await fetch(initialUrl, {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
@@ -163,11 +213,25 @@ async function extractMetadata(rawUrl) {
 
     clearTimeout(timeout);
 
+    // Update finalUrl after redirects (crucial for short links like amzn.in, dl.flipkart.com, fkrt.it)
+    if (response.url && /^https?:\/\//i.test(response.url)) {
+      finalUrl = response.url;
+      platform = detectPlatform(finalUrl);
+      const resolvedSlug = extractTitleFromUrl(finalUrl);
+      if (resolvedSlug && (!extracted.title || extracted.title === shareCaption)) {
+        slugTitle = resolvedSlug;
+        extracted.title = resolvedSlug;
+      }
+      extracted.platform = platform;
+      extracted.url = finalUrl;
+      extracted.category = detectCategory(finalUrl, extracted.title);
+    }
+
     if (!response.ok) {
       return {
         success: true,
         needsManualInput: true,
-        message: `${platform} blocked live price/image lookup, so we detected Platform, Category${slugTitle ? ' & Title' : ''} from your link. Please fill in the remaining details.`,
+        message: `${platform} blocked live price/image lookup, so we detected Platform, Category${extracted.title ? ' & Title' : ''} from your link. Please fill in the remaining details.`,
         extracted
       };
     }
@@ -176,36 +240,48 @@ async function extractMetadata(rawUrl) {
     const $ = cheerio.load(html);
 
     // 1. Title Extraction
-    const rawOgTitle =
-      $('meta[property="og:title"]').attr('content') ||
-      $('meta[name="twitter:title"]').attr('content') ||
-      $('h1').first().text() ||
-      $('title').text();
+    const titleCandidates = [
+      $('meta[property="og:title"]').attr('content'),
+      $('meta[name="twitter:title"]').attr('content'),
+      $('[itemprop="name"]').first().attr('content') || $('[itemprop="name"]').first().text(),
+      $('#productTitle').text(),
+      $('h1').first().text(),
+      $('title').text()
+    ];
 
-    if (rawOgTitle && !isBotOrGenericTitle(rawOgTitle)) {
-      const cleanedTitle = rawOgTitle
-        .split('|')[0]
-        .replace(/\s*-\s*Buy\s+.*$/i, '')
-        .replace(/\s*:\s*Amazon\.in.*$/i, '')
-        .trim();
-      if (cleanedTitle && !isBotOrGenericTitle(cleanedTitle)) {
-        extracted.title = cleanedTitle;
+    for (const candidate of titleCandidates) {
+      if (candidate && !isBotOrGenericTitle(candidate)) {
+        const cleaned = cleanProductTitle(candidate);
+        if (cleaned && !isBotOrGenericTitle(cleaned)) {
+          extracted.title = cleaned.slice(0, 140);
+          break;
+        }
       }
     }
 
     // 2. Image Extraction
-    const ogImage =
-      $('meta[property="og:image"]').attr('content') ||
-      $('meta[property="og:image:secure_url"]').attr('content') ||
-      $('meta[name="twitter:image"]').attr('content') ||
-      $('link[rel="image_src"]').attr('href') ||
-      $('#landingImage').attr('data-old-hires') ||
-      $('#landingImage').attr('src') ||
-      $('img.DByuf4').first().attr('src') ||
-      $('img._396cs4').first().attr('src');
+    const imageCandidates = [
+      $('meta[property="og:image"]').attr('content'),
+      $('meta[property="og:image:secure_url"]').attr('content'),
+      $('meta[property="og:image:url"]').attr('content'),
+      $('meta[name="twitter:image"]').attr('content'),
+      $('meta[name="twitter:image:src"]').attr('content'),
+      $('link[rel="image_src"]').attr('href'),
+      $('#landingImage').attr('data-old-hires'),
+      $('#landingImage').attr('src'),
+      $('[itemprop="image"]').first().attr('content') || $('[itemprop="image"]').first().attr('src'),
+      $('img.DByuf4').first().attr('src'),
+      $('img._396cs4').first().attr('src'),
+      $('.product_main img').first().attr('src'),
+      $('main img').first().attr('src')
+    ];
 
-    if (ogImage && !ogImage.startsWith('data:')) {
-      extracted.imageUrl = ogImage.startsWith('//') ? 'https:' + ogImage : ogImage;
+    for (const rawImg of imageCandidates) {
+      const resolved = resolveImageUrl(rawImg, finalUrl);
+      if (resolved && !/logo|icon|sprite|favicon|placeholder/i.test(resolved)) {
+        extracted.imageUrl = resolved;
+        break;
+      }
     }
 
     // 3. Price Extraction via JSON-LD
@@ -213,23 +289,27 @@ async function extractMetadata(rawUrl) {
       try {
         const json = JSON.parse($(el).html());
         const parseJsonLdProduct = (item) => {
-          if (!item) return;
-          if (item['@type'] === 'Product' || (Array.isArray(item['@type']) && item['@type'].includes('Product'))) {
+          if (!item || typeof item !== 'object') return;
+          const types = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
+          if (types.includes('Product')) {
             if (item.name && !isBotOrGenericTitle(item.name)) {
-              extracted.title = item.name.trim();
+              const cleaned = cleanProductTitle(item.name);
+              if (cleaned && !isBotOrGenericTitle(cleaned)) extracted.title = cleaned.slice(0, 140);
             }
             if (!extracted.imageUrl && item.image) {
               const img = Array.isArray(item.image) ? item.image[0] : (item.image.url || item.image);
-              if (typeof img === 'string') {
-                extracted.imageUrl = img.startsWith('//') ? 'https:' + img : img;
-              }
+              const resolved = resolveImageUrl(img, finalUrl);
+              if (resolved) extracted.imageUrl = resolved;
             }
             if (item.offers) {
               const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
               if (offers) {
-                if (offers.price) extracted.price = parsePrice(offers.price);
-                else if (offers.lowPrice) extracted.price = parsePrice(offers.lowPrice);
-                if (offers.highPrice) extracted.originalPrice = parsePrice(offers.highPrice);
+                if (!extracted.price) {
+                  extracted.price = parsePrice(offers.price ?? offers.lowPrice ?? offers.priceSpecification?.price);
+                }
+                if (!extracted.originalPrice && offers.highPrice) {
+                  extracted.originalPrice = parsePrice(offers.highPrice);
+                }
               }
             }
           }
@@ -248,29 +328,67 @@ async function extractMetadata(rawUrl) {
       }
     });
 
-    // 4. OpenGraph / Platform Price Fallbacks
+    // 4. Embedded JSON fallbacks (Myntra __myx, Flipkart __INITIAL_STATE__)
+    if (platform === 'Myntra') {
+      const mrpMatch = html.match(/"mrp"\s*:\s*(\d+)/);
+      const discMatch = html.match(/"discounted"\s*:\s*(\d+)/);
+      if (!extracted.originalPrice && mrpMatch) extracted.originalPrice = parsePrice(mrpMatch[1]);
+      if (!extracted.price && discMatch) extracted.price = parsePrice(discMatch[1]);
+    } else if (platform === 'Flipkart') {
+      const mrpMatch = html.match(/"mrp"\s*:\s*(\d+)/);
+      const spMatch = html.match(/"finalPrice"\s*:\s*\{[^}]*"decimalValue"\s*:\s*"?([\d.]+)/) ||
+                      html.match(/"sellingPrice"\s*:\s*\{[^}]*"amount"\s*:\s*(\d+)/);
+      if (!extracted.originalPrice && mrpMatch) extracted.originalPrice = parsePrice(mrpMatch[1]);
+      if (!extracted.price && spMatch) extracted.price = parsePrice(spMatch[1]);
+    }
+
+    // 5. OpenGraph / Microdata / DOM Price Fallbacks
     if (!extracted.price) {
-      const metaPrice =
-        $('meta[property="og:price:amount"]').attr('content') ||
-        $('meta[property="product:price:amount"]').attr('content') ||
-        $('meta[name="twitter:data1"]').attr('content') ||
-        $('div.Nx9bqj').first().text() ||
-        $('span.a-price-whole').first().text();
-      if (metaPrice) {
-        extracted.price = parsePrice(metaPrice);
+      const priceSelectors = [
+        $('meta[property="og:price:amount"]').attr('content'),
+        $('meta[property="product:price:amount"]').attr('content'),
+        $('meta[name="twitter:data1"]').attr('content'),
+        $('[itemprop="price"]').first().attr('content') || $('[itemprop="price"]').first().text(),
+        $('.priceToPay .a-offscreen').first().text(),
+        $('.apexPriceToPay .a-offscreen').first().text(),
+        $('#priceblock_dealprice').text(),
+        $('#priceblock_ourprice').text(),
+        $('div.Nx9bqj').first().text(),
+        $('.price_color').first().text(),
+        $('span.a-price-whole').first().text()
+      ];
+      for (const rawP of priceSelectors) {
+        const parsed = parsePrice(rawP);
+        if (parsed) {
+          extracted.price = parsed;
+          break;
+        }
       }
     }
 
     if (!extracted.originalPrice) {
-      const mrpText = $('div.yRaY8j').first().text() || $('span.a-text-price span.a-offscreen').first().text();
-      if (mrpText) {
-        extracted.originalPrice = parsePrice(mrpText);
+      const mrpSelectors = [
+        $('.basisPrice .a-offscreen').first().text(),
+        $('.a-text-price .a-offscreen').first().text(),
+        $('div.yRaY8j').first().text()
+      ];
+      for (const rawMrp of mrpSelectors) {
+        const parsed = parsePrice(rawMrp);
+        if (parsed && (!extracted.price || parsed >= extracted.price)) {
+          extracted.originalPrice = parsed;
+          break;
+        }
       }
     }
 
-    // Refine category with extracted title
+    // Ensure originalPrice >= price if both present
+    if (extracted.originalPrice && extracted.price && extracted.originalPrice < extracted.price) {
+      extracted.originalPrice = null;
+    }
+
+    // Refine category with final title
     if (extracted.title) {
-      extracted.category = detectCategory(url, extracted.title);
+      extracted.category = detectCategory(finalUrl, extracted.title);
     }
 
     const hasEssentialData = Boolean(extracted.title && extracted.imageUrl && extracted.price);
@@ -287,13 +405,14 @@ async function extractMetadata(rawUrl) {
     return {
       success: true,
       needsManualInput: true,
-      message: `${platform} blocked live price/image lookup, so we detected Platform, Category${slugTitle ? ' & Title' : ''} from your link. Please enter Price & Image URL below.`,
+      message: `${platform} blocked live price/image lookup, so we detected Platform, Category${extracted.title ? ' & Title' : ''} from your link. Please enter Price & Image URL below.`,
       extracted
     };
   }
 }
 
 module.exports = {
+  parseSharedInput,
   detectPlatform,
   detectCategory,
   extractTitleFromUrl,

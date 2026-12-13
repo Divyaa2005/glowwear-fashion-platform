@@ -1,13 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const { extractMetadata } = require('../services/extractor');
-const { authenticateToken } = require('../middleware/auth');
 
-// POST /api/scrape/extract
-router.post('/extract', authenticateToken, async (req, res) => {
+// POST /api/scrape/extract (available for both signed-in users and guest collection mode)
+router.post('/extract', async (req, res) => {
   try {
     const { url } = req.body;
-    if (!url) {
+    if (!url || typeof url !== 'string') {
       return res.status(400).json({ success: false, message: 'Please provide a product URL.' });
     }
 

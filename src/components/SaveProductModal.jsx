@@ -14,28 +14,46 @@ const CATEGORIES = [
   { id: 'other', label: 'Other' }
 ];
 
+function extractCleanUrlAndCaption(rawInput) {
+  const input = (rawInput || '').trim();
+  if (!input) return { cleanUrl: '', shareCaption: '' };
+  const urlMatch = input.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i);
+  if (urlMatch) {
+    const cleanUrl = urlMatch[0].replace(/[),.;!?]+$/, '');
+    const shareCaption = input
+      .replace(urlMatch[0], ' ')
+      .replace(/take a look at this|check out this|on flipkart|on amazon|on myntra|on meesho|on ajio|limited-time deal:?/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return { cleanUrl, shareCaption };
+  }
+  return {
+    cleanUrl: /^https?:\/\//i.test(input) ? input : `https://${input}`,
+    shareCaption: ''
+  };
+}
+
 function parseUrlHints(rawUrl) {
-  const trimmed = (rawUrl || '').trim();
-  if (!trimmed) return null;
-  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const { cleanUrl, shareCaption } = extractCleanUrlAndCaption(rawUrl);
+  if (!cleanUrl) return null;
 
   try {
-    const parsed = new URL(normalized);
+    const parsed = new URL(cleanUrl);
     const host = parsed.hostname.toLowerCase();
 
     let platform = 'Other';
-    if (host.includes('myntra.com')) platform = 'Myntra';
+    if (host.includes('myntra.com') || host.includes('mynt.it')) platform = 'Myntra';
     else if (host.includes('flipkart.com') || host.includes('fkrt.it')) platform = 'Flipkart';
     else if (host.includes('amazon.') || host.includes('amzn.')) platform = 'Amazon';
     else if (host.includes('ajio.com')) platform = 'AJIO';
     else if (host.includes('meesho.com')) platform = 'Meesho';
-    else if (host.includes('nykaa.')) platform = 'Nykaa';
+    else if (host.includes('nykaa.') || host.includes('nykaafashion.')) platform = 'Nykaa';
     else if (host.includes('zara.com')) platform = 'Zara';
     else if (host.includes('hm.com')) platform = 'H&M';
 
     const ignoreSegments = new Set([
-      'p', 'dp', 'gp', 'product', 'products', 'buy', 'item', 'dl', 's', 'w', 'ref',
-      'dresses', 'shoes', 'makeup', 'bags', 'jewellery', 'ethnic', 'tops', 'women', 'men'
+      'p', 'dp', 'gp', 'product', 'products', 'buy', 'item', 'dl', 's', 'w', 'ref', 'd',
+      'dresses', 'shoes', 'makeup', 'bags', 'jewellery', 'ethnic', 'tops', 'women', 'men', 'catalogue'
     ]);
     const segments = parsed.pathname
       .split('/')
@@ -54,19 +72,21 @@ function parseUrlHints(rawUrl) {
         .map(w => w.charAt(0).toUpperCase() + w.slice(1))
         .join(' ')
         .slice(0, 120);
+    } else if (shareCaption && shareCaption.length >= 4) {
+      title = shareCaption.slice(0, 120);
     }
 
-    const combined = `${normalized} ${title}`.toLowerCase();
-    let category = 'dresses';
-    if (/(saree|salwar|kurta|kurti|lehenga|ethnic|anarkali|dupatta|palazzo|sharara|suit\b|churidar)/.test(combined)) category = 'ethnic';
-    else if (/(dress|gown|frock|jumpsuit|romper|midi|maxi)/.test(combined)) category = 'dresses';
-    else if (/(shoe|sneaker|heel|sandal|flat|boot|footwear|slipper|loafer|jutti|mojari)/.test(combined)) category = 'shoes';
-    else if (/(makeup|lipstick|kajal|foundation|eyeliner|mascara|blush|serum|gloss|perfume)/.test(combined)) category = 'makeup';
-    else if (/(bag|tote|clutch|purse|backpack|handbag|sling|wallet)/.test(combined)) category = 'bags';
-    else if (/(jewel|earring|necklace|jhumka|ring|pendant|bracelet|bangle|choker)/.test(combined)) category = 'jewellery';
-    else if (/(top|tshirt|t-shirt|shirt|blouse|crop|sweater|cardigan|hoodie|jacket)/.test(combined)) category = 'tops';
+    const combined = `${cleanUrl} ${title}`.toLowerCase();
+    let category = 'other';
+    if (/(saree|salwar|kurta|kurti|lehenga|ethnic|anarkali|dupatta|palazzo|sharara|\bsuit\b|churidar)/.test(combined)) category = 'ethnic';
+    else if (/(\bdress\b|dresses|gown|frock|jumpsuit|romper|midi|maxi)/.test(combined)) category = 'dresses';
+    else if (/(shoe|sneaker|heel|sandal|\bflat\b|flats|boot|footwear|slipper|loafer|jutti|mojari|mule|wedge)/.test(combined)) category = 'shoes';
+    else if (/(makeup|lipstick|\blip\b|kajal|foundation|eyeliner|mascara|blush|serum|gloss|concealer|compact|perfume|primer|skincare|sunscreen|moisturizer|toner)/.test(combined)) category = 'makeup';
+    else if (/(\bbag\b|bags|tote|clutch|purse|backpack|handbag|sling|wallet|satchel)/.test(combined)) category = 'bags';
+    else if (/(jewel|earring|necklace|jhumka|\bring\b|pendant|bracelet|bangle|choker|anklet|mangalsutra)/.test(combined)) category = 'jewellery';
+    else if (/(\btop\b|tops|tshirt|t-shirt|\bshirt\b|blouse|crop|sweater|cardigan|hoodie|jacket|blazer|jeans|trouser|pant)/.test(combined)) category = 'tops';
 
-    return { platform, category, title };
+    return { cleanUrl, platform, category, title };
   } catch (e) {
     return null;
   }
@@ -144,7 +164,9 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
     setDuplicateWarning(null);
     setManualNotice('');
 
-    const hints = parseUrlHints(url.trim());
+    const hints = parseUrlHints(url);
+    const targetUrl = hints?.cleanUrl || url.trim();
+    if (targetUrl !== url) setUrl(targetUrl);
     if (hints) {
       setForm(prev => ({
         ...prev,
@@ -157,7 +179,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
 
     try {
       const [dupOutcome, extractOutcome] = await Promise.allSettled([
-        api.checkDuplicate(url.trim()),
+        api.checkDuplicate(targetUrl),
         api.extractUrlMetadata(url.trim())
       ]);
 
@@ -168,7 +190,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
       if (extractOutcome.status === 'fulfilled' && extractOutcome.value?.extracted) {
         const res = extractOutcome.value;
         const ext = res.extracted;
-        const matchedPlatform = PLATFORMS.includes(ext.platform) ? ext.platform : (hints?.platform || 'Other');
+        if (ext.url) setUrl(ext.url);
 
         setForm(prev => ({
           ...prev,
@@ -176,7 +198,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
           price: ext.price || prev.price,
           originalPrice: ext.originalPrice || ext.price || prev.originalPrice,
           imageUrl: ext.imageUrl || prev.imageUrl,
-          platform: matchedPlatform || prev.platform,
+          platform: ext.platform || prev.platform,
           category: ext.category || prev.category
         }));
 
@@ -214,9 +236,10 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
             .map(t => t.startsWith('#') ? t : '#' + t)
         : [];
 
+      const { cleanUrl } = extractCleanUrlAndCaption(url);
       const payload = {
         ...form,
-        url: url.trim(),
+        url: cleanUrl || url.trim(),
         price: Number(form.price) || 0,
         originalPrice: Number(form.originalPrice) || Number(form.price) || 0,
         tags: tagArray
@@ -277,8 +300,8 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
           <label style={styles.label}>Paste Product URL</label>
           <div style={styles.urlBar}>
             <input
-              type="url"
-              placeholder="https://www.myntra.com/... or Flipkart, Amazon, AJIO..."
+              type="text"
+              placeholder="Paste product link or store share text (Myntra, Flipkart, Amazon...)"
               value={url}
               onChange={e => handleUrlChange(e.target.value)}
               style={styles.urlInput}
@@ -367,7 +390,7 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
                 onChange={e => setForm({ ...form, platform: e.target.value })}
                 style={styles.select}
               >
-                {PLATFORMS.map(p => (
+                {(PLATFORMS.includes(form.platform) ? PLATFORMS : [...PLATFORMS, form.platform]).map(p => (
                   <option key={p} value={p}>{p}</option>
                 ))}
               </select>

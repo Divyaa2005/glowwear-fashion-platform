@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import api from '../services/api';
 
 const Signup = () => {
-  const { register } = useAuth();
+  const { register, enterGuestMode } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -14,6 +15,21 @@ const Signup = () => {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isTempStorage, setIsTempStorage] = useState(false);
+
+  useEffect(() => {
+    api.getHealth()
+      .then(res => {
+        if (res && res.storageMode === 'tmp') setIsTempStorage(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleGuestContinue = () => {
+    enterGuestMode();
+    toast.success('Opened local collections! Saved directly in your browser ✨');
+    navigate('/collections');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -51,6 +67,11 @@ const Signup = () => {
 
         {/* ERROR */}
         {error && <div style={styles.error}>⚠ {error}</div>}
+        {isTempStorage && (
+          <div style={styles.tempNote}>
+            <strong>Note:</strong> No cloud database is attached to this server yet, so accounts are temporary. Want to save collections permanently in your browser without creating an account? Click <strong>Use Collections Without Account</strong> below.
+          </div>
+        )}
 
         {/* FORM */}
         <form onSubmit={handleSubmit} style={styles.form}>
@@ -113,6 +134,10 @@ const Signup = () => {
           <span style={styles.dividerLine}></span>
         </div>
 
+        <button type="button" onClick={handleGuestContinue} style={styles.guestBtn}>
+          📁 Use Collections Without Account →
+        </button>
+
         <div style={styles.bottom}>
           Already have an account?{' '}
           <Link to="/login" style={styles.link}>Sign In →</Link>
@@ -164,6 +189,28 @@ const styles = {
     fontSize: '0.85rem',
     marginBottom: '1.2rem',
     textAlign: 'center'
+  },
+  tempNote: {
+    background: 'rgba(201,168,76,0.1)',
+    border: '1px solid rgba(201,168,76,0.3)',
+    color: '#e8cb80',
+    padding: '0.7rem 0.9rem',
+    borderRadius: '10px',
+    fontSize: '0.78rem',
+    lineHeight: 1.45,
+    marginBottom: '1.1rem'
+  },
+  guestBtn: {
+    width: '100%',
+    background: 'rgba(201,168,76,0.08)',
+    border: '1px solid rgba(201,168,76,0.35)',
+    color: '#c9a84c',
+    padding: '0.8rem 1rem',
+    borderRadius: '12px',
+    fontSize: '0.86rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    marginBottom: '1.2rem'
   },
   form: {
     display: 'flex',

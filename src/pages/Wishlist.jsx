@@ -7,7 +7,7 @@ import ProductCard from '../components/ProductCard';
 import SaveProductModal from '../components/SaveProductModal';
 
 const Wishlist = () => {
-  const { user } = useAuth();
+  const { user, isGuest, enterGuestMode } = useAuth();
   const toast = useToast();
 
   const [products, setProducts] = useState([]);
@@ -15,7 +15,7 @@ const Wishlist = () => {
   const [showSaveModal, setShowSaveModal] = useState(false);
 
   const fetchWishlist = useCallback(async () => {
-    if (!user) {
+    if (!user && !isGuest) {
       setLoading(false);
       return;
     }
@@ -34,23 +34,30 @@ const Wishlist = () => {
     } finally {
       setLoading(false);
     }
-  }, [user, toast]);
+  }, [user, isGuest, toast]);
 
   useEffect(() => {
     fetchWishlist();
   }, [fetchWishlist]);
 
-  if (!user) {
+  useEffect(() => {
+    const handleRefresh = () => fetchWishlist();
+    window.addEventListener('glowwear:data-updated', handleRefresh);
+    return () => window.removeEventListener('glowwear:data-updated', handleRefresh);
+  }, [fetchWishlist]);
+
+  if (!user && !isGuest) {
     return (
       <div style={styles.page}>
         <div style={styles.centerBox}>
           <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>🔐</div>
-          <h2 style={styles.title}>Login to View Your Wishlist</h2>
+          <h2 style={styles.title}>Login or Use Guest Collections</h2>
           <p style={styles.sub}>
-            Save your favorite finds from Myntra, Flipkart, Amazon and across the web in one universal account.
+            Save your favorite finds from Myntra, Flipkart, Amazon and across the web in one place.
           </p>
           <div style={styles.btnRow}>
-            <Link to="/login" style={styles.btnGold}>Login →</Link>
+            <button onClick={() => enterGuestMode()} style={styles.btnGold}>Continue Without Account →</button>
+            <Link to="/login" style={styles.btnGhost}>Login</Link>
             <Link to="/signup" style={styles.btnGhost}>Create Account</Link>
           </div>
         </div>

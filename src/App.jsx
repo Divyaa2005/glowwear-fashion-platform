@@ -18,9 +18,9 @@ import Signup from './pages/Signup';
 import ForgotPassword from './pages/ForgotPassword';
 import CategoryPage from './pages/Category-page';
 
-// Protected Route Wrapper
-const ProtectedRoute = ({ children }) => {
-  const { user, loading } = useAuth();
+// Protected Route Wrapper (allows signed-in users OR local guest collection mode)
+const ProtectedRoute = ({ children, requireAccount = false }) => {
+  const { user, isGuest, loading } = useAuth();
   if (loading) {
     return (
       <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#c9a84c', fontSize: '1.2rem' }}>
@@ -28,7 +28,7 @@ const ProtectedRoute = ({ children }) => {
       </div>
     );
   }
-  if (!user) {
+  if (requireAccount ? !user : (!user && !isGuest)) {
     return <Navigate to="/login" replace />;
   }
   return children;
@@ -102,7 +102,7 @@ function App() {
             <Route
               path="/profile"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute requireAccount={true}>
                   <Profile />
                 </ProtectedRoute>
               }

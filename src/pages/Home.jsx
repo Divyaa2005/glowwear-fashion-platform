@@ -13,16 +13,22 @@ const PLATFORMS = [
 ];
 
 const Home = () => {
-  const { user } = useAuth();
+  const { user, isGuest, enterGuestMode } = useAuth();
   const navigate = useNavigate();
   const [showSaveModal, setShowSaveModal] = useState(false);
 
   const handleStartSaving = () => {
-    if (user) {
-      setShowSaveModal(true);
-    } else {
-      navigate('/signup');
+    if (!user && !isGuest) {
+      enterGuestMode();
     }
+    setShowSaveModal(true);
+  };
+
+  const handleGuestCollections = () => {
+    if (!user && !isGuest) {
+      enterGuestMode();
+    }
+    navigate('/collections');
   };
 
   return (
@@ -49,14 +55,19 @@ const Home = () => {
             <button onClick={handleStartSaving} style={styles.btnGold}>
               + Start Saving Finds ✦
             </button>
-            {user ? (
-              <Link to="/dashboard" style={styles.btnGhost}>
-                Go to Dashboard →
+            {user || isGuest ? (
+              <Link to="/collections" style={styles.btnGhost}>
+                Open My Collections →
               </Link>
             ) : (
-              <Link to="/login" style={styles.btnGhost}>
-                Sign In to Account
-              </Link>
+              <>
+                <button onClick={handleGuestCollections} style={styles.btnGhost}>
+                  📁 Collections Without Account →
+                </button>
+                <Link to="/login" style={styles.btnGhost}>
+                  Sign In
+                </Link>
+              </>
             )}
           </div>
 
@@ -231,9 +242,14 @@ const Home = () => {
             Sign up in 30 seconds. No credit card required. Free forever personal organizer.
           </p>
           <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <button onClick={handleStartSaving} style={styles.btnGold}>
-              Create Free Account & Start Saving ✦
+            <button onClick={handleGuestCollections} style={styles.btnGold}>
+              Start Collections Without Account ✦
             </button>
+            {!user && (
+              <Link to="/signup" style={styles.btnGhost}>
+                Create Free Account →
+              </Link>
+            )}
           </div>
         </div>
       </section>
@@ -263,7 +279,7 @@ const Home = () => {
       <SaveProductModal
         isOpen={showSaveModal}
         onClose={() => setShowSaveModal(false)}
-        onProductSaved={() => navigate('/dashboard')}
+        onProductSaved={() => navigate('/collections')}
       />
 
     </div>

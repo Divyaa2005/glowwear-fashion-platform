@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import { activateGuestMode, deactivateGuestMode } from '../services/guestStore';
 
 const AuthContext = createContext(null);
 
@@ -13,12 +14,14 @@ export const useAuth = () => {
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
+  const [isGuest, setIsGuest] = useState(() => localStorage.getItem('glowwear_guest_mode') === 'true' && !localStorage.getItem('glowwear_token'));
   const [loading, setLoading] = useState(true);
 
   const checkAuth = useCallback(async () => {
     const token = localStorage.getItem('glowwear_token');
     if (!token) {
       setUser(null);
+      setIsGuest(localStorage.getItem('glowwear_guest_mode') === 'true');
       setLoading(false);
       return;
     }
@@ -26,6 +29,8 @@ export const AuthProvider = ({ children }) => {
     try {
       const data = await api.getMe();
       if (data.success && data.user) {
+        deactivateGuestMode();
+        setIsGuest(false);
         setUser(data.user);
       } else {
         localStorage.removeItem('glowwear_token');
@@ -53,9 +58,21 @@ export const AuthProvider = ({ children }) => {
     return () => window.removeEventListener('glowwear:unauthorized', handleUnauthorized);
   }, []);
 
+  const enterGuestMode = useCallback(() => {
+    activateGuestMode();
+    setIsGuest(true);
+  }, []);
+
+  const exitGuestMode = useCallback(() => {
+    deactivateGuestMode();
+    setIsGuest(false);
+  }, []);
+
   const login = async (email, password) => {
     const res = await api.login(email, password);
     if (res.token) {
+      deactivateGuestMode();
+      setIsGuest(false);
       localStorage.setItem('glowwear_token', res.token);
       setUser(res.user);
     }
@@ -65,6 +82,8 @@ export const AuthProvider = ({ children }) => {
   const register = async (name, email, password) => {
     const res = await api.register(name, email, password);
     if (res.token) {
+      deactivateGuestMode();
+      setIsGuest(false);
       localStorage.setItem('glowwear_token', res.token);
       setUser(res.user);
     }
@@ -73,6 +92,8 @@ export const AuthProvider = ({ children }) => {
 
   const logout = () => {
     localStorage.removeItem('glowwear_token');
+    deactivateGuestMode();
+    setIsGuest(false);
     setUser(null);
   };
 
@@ -92,11 +113,14 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user,
+        isGuest,
         loading,
         login,
         register,
         signup: register, // alias for backwards compatibility
         logout,
+        enterGuestMode,
+        exitGuestMode,
         updateProfile,
         changePassword,
         refreshUser: checkAuth

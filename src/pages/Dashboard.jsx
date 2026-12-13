@@ -8,7 +8,7 @@ import SaveProductModal from '../components/SaveProductModal';
 import CollectionModal from '../components/CollectionModal';
 
 const Dashboard = () => {
-  const { user } = useAuth();
+  const { user, isGuest } = useAuth();
   const toast = useToast();
 
   const [metrics, setMetrics] = useState({
@@ -40,7 +40,7 @@ const Dashboard = () => {
   const [showColModal, setShowColModal] = useState(false);
 
   const fetchDashboardData = useCallback(async () => {
-    if (!user) return;
+    if (!user && !isGuest) return;
     setLoading(true);
     try {
       const [metricsRes, productsRes, collectionsRes] = await Promise.all([
@@ -76,10 +76,16 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, [user, search, statusTab, selectedPlatform, selectedCategory, selectedCollection, selectedTag, sortBy, toast]);
+  }, [user, isGuest, search, statusTab, selectedPlatform, selectedCategory, selectedCollection, selectedTag, sortBy, toast]);
 
   useEffect(() => {
     fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  useEffect(() => {
+    const handleRefresh = () => fetchDashboardData();
+    window.addEventListener('glowwear:data-updated', handleRefresh);
+    return () => window.removeEventListener('glowwear:data-updated', handleRefresh);
   }, [fetchDashboardData]);
 
   const handleProductUpdated = () => {
@@ -112,7 +118,7 @@ const Dashboard = () => {
           <div>
             <div style={styles.eyebrow}>Personal Shopping Command Center</div>
             <h1 style={styles.title}>
-              Welcome back, <em style={{ color: '#c9a84c', fontStyle: 'italic' }}>{user?.name || 'Shopper'}</em> 👋
+              Welcome back, <em style={{ color: '#c9a84c', fontStyle: 'italic' }}>{user?.name || 'Guest Collector'}</em> 👋
             </h1>
             <p style={styles.sub}>
               Organize your finds across the web, monitor prices, and share collections.

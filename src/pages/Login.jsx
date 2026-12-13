@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import api from '../services/api';
 
 const Login = () => {
-  const { login } = useAuth();
+  const { login, enterGuestMode } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
@@ -13,9 +14,24 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [isTempStorage, setIsTempStorage] = useState(false);
 
   const searchParams = new URLSearchParams(location.search);
   const redirectParam = searchParams.get('redirect');
+
+  useEffect(() => {
+    api.getHealth()
+      .then(res => {
+        if (res && res.storageMode === 'tmp') setIsTempStorage(true);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleGuestContinue = () => {
+    enterGuestMode();
+    toast.success('Opened local collections! Saved directly in your browser ✨');
+    navigate('/collections');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -48,6 +64,11 @@ const Login = () => {
 
         {/* ERROR */}
         {error && <div style={styles.error}>⚠ {error}</div>}
+        {isTempStorage && (
+          <div style={styles.tempNote}>
+            <strong>Heads up:</strong> This server is running temporary storage without a cloud database — newly registered accounts can reset on server restart. For instant permanent collections without an account, use Guest Mode below.
+          </div>
+        )}
 
         {/* FORM */}
         <form onSubmit={handleSubmit} style={styles.form}>
@@ -91,6 +112,11 @@ const Login = () => {
           <span style={styles.dividerText}>or</span>
           <span style={styles.dividerLine}></span>
         </div>
+
+        {/* GUEST COLLECTION MODE */}
+        <button type="button" onClick={handleGuestContinue} style={styles.guestBtn}>
+          📁 Use Collections Without Account →
+        </button>
 
         {/* SIGNUP LINK */}
         <div style={styles.bottom}>
@@ -145,6 +171,28 @@ const styles = {
     fontSize: '0.85rem',
     marginBottom: '1.2rem',
     textAlign: 'center'
+  },
+  tempNote: {
+    background: 'rgba(201,168,76,0.1)',
+    border: '1px solid rgba(201,168,76,0.3)',
+    color: '#e8cb80',
+    padding: '0.7rem 0.9rem',
+    borderRadius: '10px',
+    fontSize: '0.78rem',
+    lineHeight: 1.45,
+    marginBottom: '1.1rem'
+  },
+  guestBtn: {
+    width: '100%',
+    background: 'rgba(201,168,76,0.08)',
+    border: '1px solid rgba(201,168,76,0.35)',
+    color: '#c9a84c',
+    padding: '0.8rem 1rem',
+    borderRadius: '12px',
+    fontSize: '0.86rem',
+    fontWeight: 600,
+    cursor: 'pointer',
+    marginBottom: '1.2rem'
   },
   form: {
     display: 'flex',
