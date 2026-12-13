@@ -544,28 +544,26 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
               </select>
             </div>
 
-            {/* Image URL + Direct Upload Fallback */}
-            <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Product Image URL or Upload Picture</label>
-              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  placeholder="https://... or click Upload Photo"
-                  value={form.imageUrl}
-                  onChange={e => setForm({ ...form, imageUrl: e.target.value })}
-                  style={{ ...styles.input, flex: 1, minWidth: '180px' }}
-                />
-                <label style={styles.inlineUploadBtn}>
-                  {uploadingPhoto ? '...' : '📷 Upload'}
-                  <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
-                </label>
-                {form.imageUrl && (
-                  <div style={styles.previewThumb}>
-                    <img src={form.imageUrl} alt="preview" style={styles.thumbImg} onError={e => e.target.style.display = 'none'} />
-                  </div>
-                )}
+            {/* Image URL (only shown in Web Link mode; Photo mode has its dedicated upload box at top) */}
+            {entryMode === 'link' && (
+              <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
+                <label style={styles.label}>Product Image URL</label>
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="https://..."
+                    value={form.imageUrl}
+                    onChange={e => setForm({ ...form, imageUrl: e.target.value })}
+                    style={{ ...styles.input, flex: 1 }}
+                  />
+                  {form.imageUrl && (
+                    <div style={styles.previewThumb}>
+                      <img src={form.imageUrl} alt="preview" style={styles.thumbImg} onError={e => e.target.style.display = 'none'} />
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Multi-Collection Selector */}
             <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
@@ -611,21 +609,23 @@ const SaveProductModal = ({ isOpen, onClose, onProductSaved, initialCollectionId
               </select>
             </div>
 
-            {/* Tags */}
-            <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Tags (comma or space separated)</label>
-              <input
-                type="text"
-                placeholder="#partywear, #under2000, #black, #wedding"
-                value={form.tags}
-                onChange={e => setForm({ ...form, tags: e.target.value })}
-                style={styles.input}
-              />
-            </div>
+            {/* Tags (shown in Photo/Wardrobe mode only, kept clean for Web Link mode) */}
+            {entryMode === 'photo' && (
+              <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
+                <label style={styles.label}>Tags (comma or space separated)</label>
+                <input
+                  type="text"
+                  placeholder="#trip, #casual, #summer"
+                  value={form.tags}
+                  onChange={e => setForm({ ...form, tags: e.target.value })}
+                  style={styles.input}
+                />
+              </div>
+            )}
 
             {/* Personal Notes */}
             <div style={{ ...styles.field, gridColumn: '1 / -1' }}>
-              <label style={styles.label}>Personal Notes</label>
+              <label style={styles.label}>Additional Comments / Notes</label>
               <textarea
                 placeholder="e.g. Size M fits best; buy during Diwali sale; matches my silver earrings."
                 value={form.notes}
